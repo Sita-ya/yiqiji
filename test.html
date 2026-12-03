@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一起記 驗收測試</title>
+<style>
+  body { font-family: 'Noto Sans TC', 'Microsoft JhengHei', sans-serif; background: #FFFCF6; color: #3E3A39; margin: 0; padding: 20px 16px; }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; }
+  .sum { border: 3px solid #3E3A39; border-radius: 16px; padding: 12px 16px; font-weight: 800; font-size: 1.1rem; box-shadow: 4px 4px 0 #3E3A39; }
+  .ok { background: #e6efe4; } .bad { background: #f6dedb; }
+  h2 { font-size: 1.05rem; margin: 22px 0 6px; }
+  li { margin: 4px 0; } .pass { color: #5d7a57; } .fail { color: #a4625b; font-weight: 700; }
+  code { background: #f1ebe2; border-radius: 6px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>一起記 驗收測試</h1>
+  <p>打開這個頁面就會自動執行規格第八節的驗收測試 1–7，以及其他計算檢查。</p>
+  <div id="summary" class="sum">執行中…</div>
+  <div id="out"></div>
+</main>
+<script src="js/core.js"></script>
+<script>
+'use strict';
+const results = [];
+let group = '';
+function describe(name, fn) { group = name; fn(); }
+function it(name, fn) {
+  try { fn(); results.push({ group, name, ok: true }); }
+  catch (e) { results.push({ group, name, ok: false, err: e.message }); }
+}
+function eq(actual, expected) {
+  const a = JSON.stringify(actual), b = JSON.stringify(expected);
+  if (a !== b) throw new Error(`預期 ${b}，實際 ${a}`);
+}
+const byId = (shares) => Object.fromEntries(shares.map((s) => [s.memberId, s.amount]));
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+const ORDER = ['A', 'B', 'C', 'D'];
+const ledger = (memberIds, fund) => ({ id: 'L', name: '測試', type: fund ? 'trip' : 'daily', memberIds, baseCurrency: 'TWD', foreignCurrencies: [], fund, archived: false, createdAt: '2026-01-01' });
+let seq = 0;
+const expense = (amount, paidBy, split, order = ORDER) => ({
+  id: 'e' + ++seq, ledgerId: 'L', date: '2026-01-01', title: '帳目', categoryId: 'c', currency: 'TWD',
+  originalAmount: amount, amount, paidBy, split, shares: computeShares(amount, split, order), tags: [], createdAt: '', updatedAt: '',
+});
+const settle = (transfers) => transfers.map((t, i) => ({ id: 's' + i, ledgerId: 'L', date: '2026-01-05', ...t }));
+
+describe('驗收 1：均分＋四捨五入', () => {
+  it('100 元由 3 人均分 → 34、33、33，總和 100', () => {
+    const s = computeShares(100, { mode: 'equal', memberIds: ['A', 'B', 'C'] }, ORDER);
+    eq(byId(s), { A: 34, B: 33, C: 33 });
+    eq(sum(s.map((x) => x.amount)), 100);
+  });
+  it('差額依成員名單順序，與勾選順序無關', () => {
+    eq(byId(computeShares(100, { mode: 'equal', memberIds: ['C', 'B', 'A'] }, ORDER)), { A: 34, B: 33, C: 33 });
+  });
+  it('需要扣 1 元時從第一位扣：200 元 3 人 → 66、67、67', () => {
+    eq(byId(computeShares(200, { mode: 'equal', memberIds: ['A', 'B', 'C'] }, ORDER)), { A: 66, B: 67, C: 67 });
+  });
+  it('各種金額與人數，加總永遠等於總額', () => {
+    for (let a = 1; a < 500; a += 7) for (let n = 1; n <= 4; n++)
+      eq(sum(computeShares(a, { mode: 'equal', memberIds: ORDER.slice(0, n) }, ORDER).map((x) => x.amount)), a);
+  });
+});
+
+describe('驗收 2：逐項明細', () => {
+  const items = [
+    { id: 'i1', name: 'A 的餐', unitPrice: 180, quantity: 1, memberIds: ['A'] },
+    { id: 'i2', name: 'B 的餐', unitPrice: 220, quantity: 1, memberIds: ['B'] },
+    { id: 'i3', name: '拼盤', unitPrice: 160, quantity: 1, memberIds: ['A', 'C'] },
+  ];
+  const adjustments = [{ id: 'x', label: '服務費', type: 'percent', value: 10, distribute: 'proportional' }];
+  it('小計 A 260、B 220、C 80；服務費 56', () => {
+    const b = itemsBreakdown(items, adjustments, ORDER);
+    eq([b.subtotalCents.get('A'), b.subtotalCents.get('B'), b.subtotalCents.get('C')], [26000, 22000, 8000]);
+    eq(b.adjustments[0].cents, 5600);
+  });
+  it('服務費依比例分後 A 286、B 242、C 88，總和 616', () => {
+    const s = computeShares(616, { mode: 'items', items, adjustments }, ORDER);
+    eq(byId(s), { A: 286, B: 242, C: 88 });
+    eq(sum(s.map((x) => x.amount)), 616);
+    eq(itemsTotal(items, adjustments, ORDER), 616);
+    eq(validateSplit(616, { mode: 'items', items, adjustments }, ORDER), null);
+  });
+  it('折扣（依比例）與運費（均分）加總正確', () => {
+    const s = computeShares(0, {
+      mode: 'items',
+      items: [{ id: '1', name: 'x', unitPrice: 100, quantity: 2, memberIds: ['A'] }, { id: '2', name: 'y', unitPrice: 100, quantity: 1, memberIds: ['B'] }],
+      adjustments: [{ id: 'd', label: '折扣', type: 'fixed', value: -30, distribute: 'proportional' }, { id: 'f', label: '運費', type: 'fixed', value: 61, distribute: 'equal' }],
+    }, ORDER);
+    eq(sum(s.map((x) => x.amount)), 331);
+  });
+});
+
+describe('驗收 3：按份數', () => {
+  it('900 元，A、B 各 1 份，C 0.5 份 → 360、360、180', () => {
+    eq(byId(computeShares(900, { mode: 'shares', weights: [{ memberId: 'A', weight: 1 }, { memberId: 'B', weight: 1 }, { memberId: 'C', weight: 0.5 }] }, ORDER)), { A: 360, B: 360, C: 180 });
+  });
+});
+
+describe('驗收 4：多人合付', () => {
+  it('1,000 元由 A 付 600、B 付 400，四人均分 → +350、+150、−250、−250', () => {
+    const e = expense(1000, { kind: 'members', payers: [{ memberId: 'A', amount: 600 }, { memberId: 'B', amount: 400 }] }, { mode: 'equal', memberIds: ORDER });
+    eq(Object.fromEntries(computeBalances(ledger(ORDER), [e], []).members.map((m) => [m.memberId, m.net])), { A: 350, B: 150, C: -250, D: -250 });
+  });
+});
+
+describe('驗收 5：公基金', () => {
+  const M = ['A', 'B', 'C'];
+  const L = ledger(M, { enabled: true, custodianId: 'A', contributions: M.map((id, i) => ({ id: 'c' + i, memberId: id, amount: 3000, date: '2026-01-01' })) });
+  const exps = [
+    expense(4500, { kind: 'fund' }, { mode: 'equal', memberIds: M }, M),
+    expense(1200, { kind: 'fund' }, { mode: 'equal', memberIds: ['A', 'B'] }, M),
+    expense(600, { kind: 'members', payers: [{ memberId: 'A', amount: 600 }] }, { mode: 'equal', memberIds: M }, M),
+  ];
+  it('公基金餘額 3,300', () => {
+    eq(computeBalances(L, exps, []).fund.cash, 3300);
+    eq(computeFundStats(L, exps, []).balance, 3300);
+  });
+  it('淨額 A +1300、B +700、C +1300、公基金 −3300，加總為 0', () => {
+    const b = computeBalances(L, exps, []);
+    eq(Object.fromEntries(b.nodes.map((n) => [n.id, n.net])), { A: 1300, B: 700, C: 1300, FUND: -3300 });
+    eq(sum(b.nodes.map((n) => n.net)), 0);
+  });
+  it('每人剩餘權益：A 900、B 900、C 1500', () => {
+    eq(computeFundStats(L, exps, []).rows.map((r) => r.equity), [900, 900, 1500]);
+  });
+  it('最少轉帳：公基金 → A 1300、→ C 1300、→ B 700', () => {
+    eq(minimalTransfers(computeBalances(L, exps, []).nodes), [
+      { fromId: 'FUND', toId: 'A', amount: 1300 }, { fromId: 'FUND', toId: 'C', amount: 1300 }, { fromId: 'FUND', toId: 'B', amount: 700 },
+    ]);
+  });
+
+  describe('驗收 6：還款後歸零', () => {
+    it('公基金帳本：全部標記已還後所有淨額為 0', () => {
+      const t = minimalTransfers(computeBalances(L, exps, []).nodes);
+      const b = computeBalances(L, exps, settle(t));
+      eq(b.nodes.map((n) => n.net), [0, 0, 0, 0]);
+      eq(b.fund.cash, 0);
+    });
+    it('一般帳本：多人合付＋不整除的帳目還完後歸零', () => {
+      const L2 = ledger(ORDER);
+      const e = [
+        expense(1000, { kind: 'members', payers: [{ memberId: 'A', amount: 600 }, { memberId: 'B', amount: 400 }] }, { mode: 'equal', memberIds: ORDER }),
+        expense(333, { kind: 'members', payers: [{ memberId: 'C', amount: 333 }] }, { mode: 'equal', memberIds: ['A', 'B', 'C'] }),
+      ];
+      const t = minimalTransfers(computeBalances(L2, e, []).nodes);
+      eq(computeBalances(L2, e, settle(t)).nodes.map((n) => n.net), [0, 0, 0, 0]);
+    });
+  });
+});
+
+describe('驗收 7：外幣', () => {
+  it('¥3,000 × 0.215 → 台幣 645', () => eq(toBase(3000, 0.215), 645));
+  it('分攤以 645 計算（兩人：322、323，總和 645）', () => {
+    const s = computeShares(toBase(3000, 0.215), { mode: 'equal', memberIds: ['A', 'B'] }, ORDER);
+    eq(byId(s), { A: 322, B: 323 });
+    eq(sum(s.map((x) => x.amount)), 645);
+  });
+});
+
+describe('其他', () => {
+  it('指定金額未分配提示', () => eq(validateSplit(100, { mode: 'exact', amounts: [{ memberId: 'A', amount: 70 }, { memberId: 'B', amount: 20 }] }, ORDER), '還剩 10 元未分配'));
+  it('公基金不足時依比例拆分', () => {
+    const { first, rest } = splitSharesPortion(computeShares(1000, { mode: 'equal', memberIds: ['A', 'B', 'C'] }, ORDER), 400, ORDER);
+    eq([sum(first.map((x) => x.amount)), sum(rest.map((x) => x.amount))], [400, 600]);
+  });
+  it('算式：120*3+45 = 405', () => eq(evaluate('120*3+45'), 405));
+  it('算式：(100+50)÷3 = 50；0.1+0.2 = 0.3；除以 0 與殘缺算式為 null', () => {
+    eq([evaluate('(100+50)÷3'), evaluate('0.1+0.2'), evaluate('5/0'), evaluate('1+'), evaluateLoose('120*3+')], [50, 0.3, null, null, 360]);
+  });
+  it('週期性日期：1/31 每月 31 日 → 2/28', () => eq(advanceRecurring({ frequency: 'monthly', dayOfPeriod: 31 }, '2027-01-31'), '2027-02-28'));
+  it('週期性日期：12 月跨年', () => eq(advanceRecurring({ frequency: 'monthly', dayOfPeriod: 5 }, '2026-12-05'), '2027-01-05'));
+});
+
+// ---- 輸出 ----
+const pass = results.filter((r) => r.ok).length;
+const sumEl = document.getElementById('summary');
+sumEl.textContent = pass === results.length ? `✅ 全部通過：${pass} / ${results.length}` : `❌ ${results.length - pass} 項失敗（通過 ${pass} / ${results.length}）`;
+sumEl.className = 'sum ' + (pass === results.length ? 'ok' : 'bad');
+const groups = [...new Set(results.map((r) => r.group))];
+document.getElementById('out').innerHTML = groups.map((g) => `<h2>${g}</h2><ul>${results.filter((r) => r.group === g).map((r) =>
+  `<li class="${r.ok ? 'pass' : 'fail'}">${r.ok ? '✓' : '✗'} ${r.name}${r.ok ? '' : ` — <code>${r.err}</code>`}</li>`).join('')}</ul>`).join('');
+window.__TEST_RESULT__ = { pass, total: results.length, failed: results.filter((r) => !r.ok) };
+</script>
+</body>
+</html>
