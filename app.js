@@ -75,7 +75,7 @@ function viewApp() {
   const sheet = UI.sheet && SHEETS[UI.sheet.type] ? SHEETS[UI.sheet.type]() : '';
   return html`<div class="app">
     <aside class="sidebar">
-      <div class="brand"><img src="icons/icon.svg" width="40" height="40" alt=""><h1 style="font-size:1.5rem">一起記</h1></div>
+      <div class="brand"><img src="icon.svg" width="40" height="40" alt=""><h1 style="font-size:1.5rem">一起記</h1></div>
       ${navButtons()}
     </aside>
     <main class="main">${viewPage()}</main>

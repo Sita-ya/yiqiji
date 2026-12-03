@@ -1,9 +1,9 @@
 /* 一起記 — 離線快取。更新網站檔案後，把 VERSION 加 1，使用者重開就會拿到新版。 */
-const VERSION = 'yiqiji-v1';
+const VERSION = 'yiqiji-v2';
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
-  'js/core.js', 'js/store.js', 'js/view.js', 'js/pages.js', 'js/expense.js', 'js/settings.js', 'js/app.js',
-  'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
+  'core.js', 'store.js', 'view.js', 'pages.js', 'expense.js', 'settings.js', 'app.js',
+  'icon.svg', 'icon-192.png', 'icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {

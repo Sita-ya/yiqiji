@@ -10,7 +10,7 @@ function viewLedgersPage() {
   const archived = D.ledgers.filter((l) => l.archived).reverse();
   return html`
     <div class="page-head">
-      <img src="icons/icon.svg" width="36" height="36" alt="" class="mobile-only">
+      <img src="icon.svg" width="36" height="36" alt="" class="mobile-only">
       <h1>帳本</h1>
       <button class="btn primary sm" data-act="openLedgerForm">${icon('plus', 18)} 建立帳本</button>
     </div>

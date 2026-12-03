@@ -8,9 +8,9 @@
 
 ## 放上 GitHub Pages
 1. 在 GitHub 建立新的 repository（例如 `yiqiji`）。
-2. 進入 repo →「Add file」→「Upload files」，把 **這個資料夾裡的所有檔案與資料夾**（index.html、style.css、js/、icons/、sw.js、manifest.webmanifest…）拖進去，按「Commit changes」。
-   - 請用拖曳的方式（用「choose your files」選檔會無法選資料夾），`js` 與 `icons` 兩個資料夾要整個拖進去，上傳後 repo 首頁要看得到 `index.html`、`js/`、`icons/` 並排。
-   - 不要拖「yiqiji-web」這個外層資料夾本身，要拖它「裡面」的東西，否則網址會多一層。
+2. 進入 repo →「Add file」→「Upload files」，把 **這個資料夾裡的 17 個檔案全選** 拖進去（或用「choose your files」全選），按「Commit changes」。
+   - 所有檔案都在同一層，沒有子資料夾。
+   - 不要拖「yiqiji-web」這個外層資料夾本身，要拖它「裡面」的檔案，否則網址會多一層。
 3. repo 的「Settings」→「Pages」→ Source 選「Deploy from a branch」，Branch 選 `main`、資料夾 `/ (root)`，按 Save。
 4. 約一分鐘後網址會是 `https://你的帳號.github.io/yiqiji/`。手機打開後可用瀏覽器的「加入主畫面」，離線也能開。
 
