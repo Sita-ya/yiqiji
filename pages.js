@@ -12,6 +12,7 @@ function viewLedgersPage() {
     <div class="page-head">
       <img src="icon.svg" width="36" height="36" alt="" class="mobile-only">
       <h1>帳本</h1>
+      <button class="btn sm" data-act="openSharePaste">${icon('share', 18)} 收到分享</button>
       <button class="btn primary sm" data-act="openLedgerForm">${icon('plus', 18)} 建立帳本</button>
     </div>
     ${templateBar()}
@@ -265,6 +266,7 @@ SHEETS.ledgerMenu = () => {
   return viewSheet({
     title: l.name,
     body: html`<div class="stack">
+      <button class="btn primary block" data-act="shareLedger">${icon('share', 20)} 分享給朋友（LINE）</button>
       <button class="btn block" data-act="openLedgerForm" data-id="${l.id}">${icon('pencil', 20)} 編輯帳本設定</button>
       <button class="btn block" data-act="lm_duplicate">${icon('copy', 20)} 複製帳本（只複製成員與設定）</button>
       <button class="btn block" data-act="lm_csv">${icon('file', 20)} 匯出 CSV</button>
@@ -306,14 +308,14 @@ function filterExpenses(all, f) {
   const q = f.q.trim().toLowerCase();
   return all
     .filter((e) => {
-      if (q && ![e.title, e.note || '', ...e.tags].some((t) => t.toLowerCase().includes(q))) return SKIP;
-      if (f.categoryId && e.categoryId !== f.categoryId) return SKIP;
-      if (f.memberId && !e.shares.some((s) => s.memberId === f.memberId)) return SKIP;
-      if (f.payerId === FUND_ID && e.paidBy.kind !== 'fund') return SKIP;
-      if (f.payerId && f.payerId !== FUND_ID && !(e.paidBy.kind === 'members' && e.paidBy.payers.some((p) => p.memberId === f.payerId))) return SKIP;
-      if (f.fundOnly && e.paidBy.kind !== 'fund') return SKIP;
-      if (f.from && e.date < f.from) return SKIP;
-      if (f.to && e.date > f.to) return SKIP;
+      if (q && ![e.title, e.note || '', ...e.tags].some((t) => t.toLowerCase().includes(q))) return false;
+      if (f.categoryId && e.categoryId !== f.categoryId) return false;
+      if (f.memberId && !e.shares.some((s) => s.memberId === f.memberId)) return false;
+      if (f.payerId === FUND_ID && e.paidBy.kind !== 'fund') return false;
+      if (f.payerId && f.payerId !== FUND_ID && !(e.paidBy.kind === 'members' && e.paidBy.payers.some((p) => p.memberId === f.payerId))) return false;
+      if (f.fundOnly && e.paidBy.kind !== 'fund') return false;
+      if (f.from && e.date < f.from) return false;
+      if (f.to && e.date > f.to) return false;
       return true;
     })
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));

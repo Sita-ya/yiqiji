@@ -129,7 +129,8 @@ function viewSettingsPage() {
           : ''
       }
     </div>
-    <p class="tiny muted center" style="margin-top:32px">一起記 v1.0 · 資料儲存在本機 · 不需登入 · <a href="test.html" target="_blank" rel="noopener">驗收測試</a></p>`;
+    <div class="center" style="margin-top:28px"><button class="btn sm" data-act="replayTips">${icon('repeat', 16)} 重新播放新手引導</button></div>
+    <p class="tiny muted center" style="margin-top:16px">一起記 v1.0 · 資料儲存在本機 · 不需登入 · <a href="test.html" target="_blank" rel="noopener">驗收測試</a></p>`;
 }
 
 ACT.st_me = (v) => A.updateSettings({ meId: v || undefined });
@@ -169,6 +170,7 @@ ACT.st_import = (files) => {
   const file = files && files[0];
   if (!file) return SKIP;
   file.text().then((text) => {
+    if (/"app"\s*:\s*"yiqiji-share"/.test(text.slice(0, 200))) return receiveShare(readShareText(text)); // 朋友的分享檔
     try {
       const parsed = parseBackup(text);
       openSheet({ type: 'import', ...parsed });

@@ -271,7 +271,8 @@ SHEETS.expense = () => {
     </div>
     ${
       editing
-        ? html`<div class="row wrap"><button class="btn sm" type="button" data-act="ex_saveTemplate">${icon('save', 16)} 存為模板</button>
+        ? html`<div class="row wrap"><button class="btn sm" type="button" data-act="shareExpense">${icon('share', 16)} 分享這筆</button>
+            <button class="btn sm" type="button" data-act="ex_saveTemplate">${icon('save', 16)} 存為模板</button>
             <button class="btn sm rose" type="button" data-act="ex_delete">${icon('trash', 16)} 刪除</button></div>`
         : ''
     }
@@ -491,10 +492,11 @@ function exBaseFields(f) {
   return { ledgerId: f.ledgerId, date: f.date, title: f.title.trim() || (cat ? cat.name : '未命名'), categoryId: f.categoryId, note: f.note.trim() || undefined, tags: f.tags };
 }
 
-function exFinish(again, msg) {
+function exFinish(again, msg, saved) {
   const s = UI.sheet;
   if (s.form.splitMode === 'items') A.bumpFrequentItems(s.form.items.map((i) => i.name));
-  toast(msg);
+  // 存好後提示裡附「分享」，方便馬上傳給朋友
+  toast(msg, saved && !again ? { actionLabel: '分享', onAction: () => openShareOut({ ledgerId: saved.ledgerId, expenseId: saved.id }), ms: 4500 } : undefined);
   if (!again) return closeSheet();
   const f = s.form;
   f.expr = '';
@@ -516,22 +518,21 @@ ACT.ex_submit = (d) => {
   if (c.error) return toast(c.error);
   const f = s.form;
   const editing = s.editingId ? D.expenses.find((e) => e.id === s.editingId) : null;
-  A.upsertExpense(
-    buildExpense(
-      {
-        ...exBaseFields(f),
-        id: editing ? editing.id : undefined,
-        createdAt: editing ? editing.createdAt : undefined,
-        currency: f.currency,
-        originalAmount: f.currency === 'TWD' ? c.amount : c.original,
-        amount: c.amount,
-        paidBy: c.paidBy,
-        split: c.split,
-      },
-      c.order,
-    ),
+  const saved = buildExpense(
+    {
+      ...exBaseFields(f),
+      id: editing ? editing.id : undefined,
+      createdAt: editing ? editing.createdAt : undefined,
+      currency: f.currency,
+      originalAmount: f.currency === 'TWD' ? c.amount : c.original,
+      amount: c.amount,
+      paidBy: c.paidBy,
+      split: c.split,
+    },
+    c.order,
   );
-  exFinish(d.again === '1', editing ? '已更新帳目' : `已記下 ${money(c.amount)}`);
+  A.upsertExpense(saved);
+  exFinish(d.again === '1', editing ? '已更新帳目' : `已記下 ${money(c.amount)}`, saved);
 };
 
 ACT.ex_fundConfirm = () => {

@@ -67,8 +67,14 @@ function render() {
   const sheetBody = root.querySelector('.sheet-body');
   const sheetScroll = sheetBody ? sheetBody.scrollTop : 0;
   const sheetKey = sheetBody ? sheetBody.dataset.key : null;
+  const hadSheet = !!root.querySelector('.sheet');
+  const oldToasts = new Set([...root.querySelectorAll('.toast[data-tid]')].map((t) => t.dataset.tid));
 
   root.innerHTML = toHtml(rootView());
+
+  // 已經打開的抽屜、已經出現的提示，重繪時不要再播一次進場動畫（不然每按一下都會跳）
+  if (hadSheet) root.querySelectorAll('.sheet, .sheet-backdrop').forEach((el) => el.classList.add('settled'));
+  root.querySelectorAll('.toast[data-tid]').forEach((t) => oldToasts.has(t.dataset.tid) && t.classList.add('settled'));
 
   const nb = root.querySelector('.sheet-body');
   if (nb && nb.dataset.key === sheetKey) nb.scrollTop = sheetScroll;
@@ -86,6 +92,7 @@ function render() {
     }
   }
   document.body.style.overflow = UI.sheet ? 'hidden' : '';
+  if (typeof coachAfterRender === 'function') coachAfterRender(); // 新手引導（onboard.js）
 }
 
 function rerender() {
@@ -238,7 +245,7 @@ ACT.toastAction = (d) => {
 function viewToasts() {
   return html`<div class="toast-wrap" aria-live="polite">
     ${UI.toasts.map(
-      (t) => html`<div class="toast"><span class="grow">${t.text}</span>
+      (t) => html`<div class="toast" data-tid="${t.id}"><span class="grow">${t.text}</span>
         ${t.actionLabel ? html`<button class="btn sm toast-btn" data-act="toastAction" data-id="${t.id}">${t.actionLabel}</button>` : ''}</div>`,
     )}
   </div>`;
@@ -305,6 +312,8 @@ const ICONS = {
   house: '<path d="M3.5 11L12 4l8.5 7"/><path d="M6 9.5V20h12V9.5M10 20v-5.5h4V20"/>',
   save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
   tag: '<path d="M3.5 12.5V4h8.5l8.5 8.5-8.5 8.5z"/><circle cx="8" cy="8.5" r="1.4"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9.3a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4.2M12 17.6v.2"/>',
+  share: '<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.2 10.8l7.6-4.1M8.2 13.2l7.6 4.1"/>',
   repeat: '<path d="M4 11V9a3 3 0 0 1 3-3h12l-3-3M20 13v2a3 3 0 0 1-3 3H5l3 3"/>',
 };
 

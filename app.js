@@ -10,7 +10,7 @@ function parseHash(hash) {
   if (p[0] === 'ledger' && p[1]) {
     return { name: 'ledger', id: decodeURIComponent(p[1]), tab: ['list', 'fund', 'settle', 'stats'].includes(p[2]) ? p[2] : 'list' };
   }
-  if (['stats', 'members', 'settings'].includes(p[0])) return { name: p[0] };
+  if (['stats', 'members', 'settings', 'help'].includes(p[0])) return { name: p[0] };
   return { name: 'ledgers' };
 }
 
@@ -21,6 +21,7 @@ function go(route) {
 }
 
 function onRoute() {
+  checkShareHash(); // #/s/… 是朋友的分享連結
   const prev = UI.route;
   UI.route = parseHash(location.hash);
   if (prev.name !== UI.route.name || prev.id !== UI.route.id) {
@@ -45,6 +46,7 @@ const NAV = [
   { name: 'stats', label: '統計', icon: 'chart' },
   { name: 'members', label: '成員', icon: 'users' },
   { name: 'settings', label: '設定', icon: 'gear' },
+  { name: 'help', label: '說明', icon: 'help' },
 ];
 
 function navButtons() {
@@ -64,6 +66,8 @@ function viewPage() {
       return viewSettingsPage();
     case 'stats':
       return viewGlobalStats();
+    case 'help':
+      return viewHelpPage();
     default:
       return viewLedgersPage();
   }
@@ -100,6 +104,7 @@ ACT.fab = () => {
 
 function boot() {
   rootView = viewApp;
+  checkShareHash();
   UI.route = parseHash(location.hash);
   render();
 

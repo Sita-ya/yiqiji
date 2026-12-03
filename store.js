@@ -48,6 +48,8 @@ function defaultData() {
     templates: [],
     frequentItems: [],
     recurring: [],
+    deleted: [], // 刪除紀錄 {id, ledgerId, at}：分享同步時讓朋友那邊也刪掉
+    memberAliases: {}, // 朋友手機上的成員 id → 本機成員 id
     settings: { quickAmounts: [50, 100, 500, 1000], tags: ['#代墊', '#要報帳'], firstUseAt: nowISO() },
   };
 }
@@ -132,6 +134,11 @@ function buildExpense(input, order) {
   return { ...input, id: input.id || uid(), shares: computeShares(input.amount, input.split, order), createdAt: input.createdAt || now, updatedAt: now };
 }
 
+/** 記錄刪除（只保留最近 2000 筆） */
+function withTomb(id, ledgerId) {
+  return [...D.deleted.filter((t) => t.id !== id), { id, ledgerId, at: nowISO() }].slice(-2000);
+}
+
 function swapOrder(list, id, dir) {
   const sorted = [...list].sort((a, b) => a.order - b.order);
   const i = sorted.findIndex((x) => x.id === id);
@@ -171,11 +178,14 @@ const A = {
 
   addLedger(l) {
     const id = uid();
-    commit({ ledgers: [...D.ledgers, { ...l, id, baseCurrency: 'TWD', archived: false, createdAt: nowISO() }] });
+    const now = nowISO();
+    commit({ ledgers: [...D.ledgers, { ...l, id, baseCurrency: 'TWD', archived: false, createdAt: now, updatedAt: now }] });
     return id;
   },
   updateLedger(id, patch) {
-    commit({ ledgers: D.ledgers.map((l) => (l.id === id ? { ...l, ...patch } : l)) });
+    // 封存只是自己的整理，不算內容修改
+    const touch = Object.keys(patch).some((k) => k !== 'archived') ? { updatedAt: nowISO() } : {};
+    commit({ ledgers: D.ledgers.map((l) => (l.id === id ? { ...l, ...patch, ...touch } : l)) });
   },
   duplicateLedger(id) {
     const src = Q.ledger(id);
@@ -197,13 +207,18 @@ const A = {
   addContributions(ledgerId, list) {
     commit({
       ledgers: D.ledgers.map((l) =>
-        l.id === ledgerId && l.fund ? { ...l, fund: { ...l.fund, contributions: [...l.fund.contributions, ...list.map((c) => ({ ...c, id: uid() }))] } } : l,
+        l.id === ledgerId && l.fund
+          ? { ...l, updatedAt: nowISO(), fund: { ...l.fund, contributions: [...l.fund.contributions, ...list.map((c) => ({ ...c, id: uid() }))] } }
+          : l,
       ),
     });
   },
   removeContribution(ledgerId, cid) {
     commit({
-      ledgers: D.ledgers.map((l) => (l.id === ledgerId && l.fund ? { ...l, fund: { ...l.fund, contributions: l.fund.contributions.filter((c) => c.id !== cid) } } : l)),
+      ledgers: D.ledgers.map((l) =>
+        l.id === ledgerId && l.fund ? { ...l, updatedAt: nowISO(), fund: { ...l.fund, contributions: l.fund.contributions.filter((c) => c.id !== cid) } } : l,
+      ),
+      deleted: withTomb(cid, ledgerId),
     });
   },
 
@@ -212,18 +227,20 @@ const A = {
   },
   deleteExpense(id) {
     const e = D.expenses.find((x) => x.id === id);
-    commit({ expenses: D.expenses.filter((x) => x.id !== id) });
+    commit({ expenses: D.expenses.filter((x) => x.id !== id), deleted: e ? withTomb(id, e.ledgerId) : D.deleted });
     return e;
   },
   restoreExpense(e) {
-    if (!D.expenses.some((x) => x.id === e.id)) commit({ expenses: [...D.expenses, e] });
+    if (!D.expenses.some((x) => x.id === e.id)) commit({ expenses: [...D.expenses, { ...e, updatedAt: nowISO() }], deleted: D.deleted.filter((t) => t.id !== e.id) });
   },
 
   addSettlement(s) {
-    commit({ settlements: [...D.settlements, { ...s, id: uid() }] });
+    const now = nowISO();
+    commit({ settlements: [...D.settlements, { ...s, id: uid(), createdAt: now, updatedAt: now }] });
   },
   deleteSettlement(id) {
-    commit({ settlements: D.settlements.filter((s) => s.id !== id) });
+    const s = D.settlements.find((x) => x.id === id);
+    commit({ settlements: D.settlements.filter((x) => x.id !== id), deleted: s ? withTomb(id, s.ledgerId) : D.deleted });
   },
 
   addCategory(c) {
@@ -341,6 +358,8 @@ const A = {
       templates: merge(D.templates, data.templates),
       frequentItems: merge(D.frequentItems, data.frequentItems),
       recurring: merge(D.recurring, data.recurring),
+      deleted: merge(D.deleted, data.deleted),
+      memberAliases: { ...(data.memberAliases || {}), ...D.memberAliases },
       settings: {
         ...D.settings,
         quickAmounts: [...new Set([...D.settings.quickAmounts, ...(s.quickAmounts || [])])],
