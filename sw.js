@@ -1,5 +1,5 @@
 /* 一起記 — 離線快取。更新網站檔案後，把 VERSION 加 1，使用者重開就會拿到新版。 */
-const VERSION = 'yiqiji-v5';
+const VERSION = 'yiqiji-v6';
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
   'core.js', 'store.js', 'view.js', 'pages.js', 'expense.js', 'settings.js', 'share.js', 'help.js', 'onboard.js', 'app.js',

@@ -336,7 +336,11 @@ function applyShare(r, meId) {
 async function openShareOut(opts) {
   const l = Q.ledger(opts.ledgerId);
   if (!l) return;
-  const sheet = { type: 'shareOut', ledgerId: l.id, expenseId: opts.expenseId, mode: 'all', url: '', busy: true };
+  let guide = true;
+  try {
+    guide = localStorage.getItem('yiqiji:shareGuide') !== '0'; // 記住上次有沒有勾「附上使用說明」
+  } catch (e) {}
+  const sheet = { type: 'shareOut', ledgerId: l.id, expenseId: opts.expenseId, mode: 'all', url: '', busy: true, guide };
   openSheet(sheet);
   render();
   await refreshShareOut(sheet);
@@ -370,7 +374,35 @@ function shareText(sheet) {
     const n = p.expenses.length + p.settlements.length + p.deleted.length;
     what = sheet.mode === 'changes' ? `「${p.ledger.name}」的 ${n} 筆更新` : `帳本「${p.ledger.name}」（${p.expenses.length} 筆帳目）`;
   }
-  return `【一起記】${who}分享了${what}，點連結加入或更新：\n${sheet.url}`;
+  const head = `【一起記】${who}分享了${what}，點連結加入或更新：\n${sheet.url}`;
+  return sheet.guide === false ? head : `${head}\n\n${shareGuide(sheet)}`;
+}
+
+/** 附在訊息後面、給朋友看的使用說明。第一次分享這本帳本時給完整版，之後只給簡短版 */
+function shareGuide(sheet) {
+  const l = Q.ledger(sheet.ledgerId);
+  const first = !(l && l.lastSharedAt) && sheet.mode !== 'changes';
+  if (!first) {
+    return [
+      '📖 收到更新怎麼做：',
+      '點上面的連結 → 看一下哪些帳有新增、修改或刪除 → 按「更新帳本」就同步好了。',
+      '（請用上次開「一起記」的同一個瀏覽器）',
+      '第一次用？打開後到下方「說明 → 跟朋友同步」看完整教學。',
+    ].join('\n');
+  }
+  return [
+    '📖 第一次使用說明：',
+    '1. 點上面的連結，會打開「一起記」記帳網頁（不用下載 App、不用註冊）',
+    '2. 第一次打開會問「這些人是誰」：名單裡已經有的人選「就是我的○○」，沒有的選「新增為新成員」',
+    '3. 選「你是哪一位」，帳本才會顯示你要付或拿回多少',
+    '4. 看完預覽按「加入這本帳本」就完成了',
+    '',
+    '🔄 之後我修改或新增帳目會再傳新連結，點開按「更新帳本」就會同步（兩邊都改過的帳，以最後修改的為準）。',
+    '你自己也可以記帳，在帳本右上「⋯」→「分享給朋友」傳回給我。',
+    '',
+    '⚠️ 每次都用同一個瀏覽器打開，資料才會在一起。',
+    '📱 如果你把一起記加到 iPhone 主畫面：長按連結選「拷貝」，到「帳本 → 收到分享」貼上。',
+  ].join('\n');
 }
 
 SHEETS.shareOut = () => {
@@ -410,11 +442,18 @@ SHEETS.shareOut = () => {
       <div class="stack">
         <button class="btn primary block lg" data-act="so_line" ${s.busy ? 'disabled' : ''} style="background:#06C755;color:#fff">${icon('share', 20)} 用 LINE 傳送</button>
         <div class="row">
-          <button class="btn grow" data-act="so_copy" ${s.busy ? 'disabled' : ''}>${icon('copy', 18)} 複製連結</button>
+          <button class="btn grow" data-act="so_copy" ${s.busy ? 'disabled' : ''}>${icon('copy', 18)} 複製訊息</button>
           ${navigator.share ? html`<button class="btn grow" data-act="so_native" ${s.busy ? 'disabled' : ''}>${icon('upload', 18)} 其他 App</button>` : ''}
         </div>
         ${tooLong ? html`<button class="btn block" data-act="so_file">${icon('download', 18)} 下載分享檔</button>` : ''}
       </div>
+      <label class="row small"><input type="checkbox" data-change="so_guide" ${s.guide !== false ? 'checked' : ''}>
+        <span class="grow">訊息附上給朋友的使用說明</span></label>
+      ${
+        !s.busy && p
+          ? html`<details class="share-preview"><summary class="small muted">預覽訊息內容</summary><pre>${shareText(s).replace(s.url, s.url.slice(0, 48) + '…（連結）')}</pre></details>`
+          : ''
+      }
       <p class="tiny muted">朋友點開連結後會先看到內容預覽，確認了才會加入。之後你修改或刪除帳目，再分享一次，朋友那邊就會跟著更新。</p>
       <p class="tiny muted">💡 如果朋友把「一起記」加到 iPhone 主畫面使用，請他長按連結選「拷貝」，再到「帳本 → 收到分享」貼上。</p>
     </div>`,
@@ -431,6 +470,12 @@ function markShared() {
 ACT.so_mode = (d) => {
   UI.sheet.mode = d.v;
   refreshShareOut(UI.sheet);
+};
+ACT.so_guide = (v, el) => {
+  UI.sheet.guide = el.checked;
+  try {
+    localStorage.setItem('yiqiji:shareGuide', el.checked ? '1' : '0');
+  } catch (e) {}
 };
 ACT.so_line = () => {
   const text = shareText(UI.sheet);

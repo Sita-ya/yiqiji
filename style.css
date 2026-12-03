@@ -647,3 +647,10 @@ label.chip input { width: 18px; height: 18px; accent-color: var(--ink); }
 #coach .coach-arrow.down { bottom: -12px; border-left: none; border-top: none; }
 @keyframes coach-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
 @media (prefers-reduced-motion: reduce) { #coach .coach-ring { animation: none; } }
+/* 分享訊息預覽 */
+.share-preview summary { cursor: pointer; padding: 4px 0; }
+.share-preview pre {
+  margin: 8px 0 0; padding: 10px 12px; max-height: 260px; overflow: auto;
+  white-space: pre-wrap; word-break: break-all; font: inherit; font-size: 0.8rem; line-height: 1.55;
+  background: var(--paper); border: var(--line-thin); border-radius: var(--radius-sm); color: var(--ink);
+}
