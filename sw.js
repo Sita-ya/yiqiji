@@ -1,8 +1,8 @@
 /* 一起記 — 離線快取。更新網站檔案後，把 VERSION 加 1，使用者重開就會拿到新版。 */
-const VERSION = 'yiqiji-v6';
+const VERSION = 'yiqiji-v8';
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
-  'core.js', 'store.js', 'view.js', 'pages.js', 'expense.js', 'settings.js', 'share.js', 'help.js', 'onboard.js', 'app.js',
+  'firebase-config.js', 'core.js', 'store.js', 'view.js', 'cloud.js', 'personal.js', 'pages.js', 'expense.js', 'settings.js', 'help.js', 'onboard.js', 'app.js',
   'icon.svg', 'icon-192.png', 'icon-512.png',
 ];
 
@@ -33,8 +33,8 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  // Google 字體：先用快取
-  if (url.hostname.includes('fonts.googleapis.com') || url.hostname.includes('fonts.gstatic.com')) {
+  // Google 字體、Firebase 程式庫：先用快取（沒網路也打得開）；雲端資料本身不經過這裡
+  if (url.hostname.includes('fonts.googleapis.com') || url.hostname.includes('fonts.gstatic.com') || (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/'))) {
     e.respondWith(
       caches.match(req).then(
         (hit) =>

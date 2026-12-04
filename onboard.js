@@ -3,7 +3,7 @@
  *
  * 第一次走到某個畫面時，把重點按鈕框起來（其他地方變暗），旁邊跳出小提示和箭頭。
  * - 一次只出現一個提示，按「知道了」或直接點框起來的按鈕就算看過
- * - 看過的記在 D.settings.tipsSeen；「略過全部」會設 D.settings.tipsOff
+ * - 看過的記在 D.settings.tipsSeen（跟著帳號同步，換手機不會重看）；「略過」會設 D.settings.tipsOff
  * - 「設定」與「說明」可以重新播放
  * 引導層放在 #app 外面（#coach），不受整頁重繪影響，每次重繪後重新對齊位置。
  * ===================================================================== */
@@ -20,51 +20,100 @@ const pickEl = (sel) => [...document.querySelectorAll(sel)].find(isVisible) || n
 const navEl = (route) => pickEl(`.bottom-nav [data-route="${route}"], .sidebar [data-route="${route}"]`);
 const curLedger = () => (UI.route.name === 'ledger' ? Q.ledger(UI.route.id) : null);
 const noSheet = () => !UI.sheet;
+const onHome = () => noSheet() && UI.route.name === 'home';
+const txSheet = () => UI.sheet && UI.sheet.type === 'tx' && !UI.sheet.editingId;
 const expenseSheet = () => UI.sheet && UI.sheet.type === 'expense' && !UI.sheet.editingId;
+const seen = (id) => !!(D.settings.tipsSeen && D.settings.tipsSeen[id]);
 
 /* 依順序檢查，第一個「條件成立、還沒看過、目標找得到」的提示會出現 */
 const TIPS = [
+  /* ---------- 個人記帳 ---------- */
   {
-    id: 'welcome',
-    when: () => noSheet() && UI.route.name === 'ledgers' && D.members.length === 0,
-    target: () => navEl('members'),
-    title: '👋 歡迎使用一起記！',
-    text: '先到「成員」加入一起記帳的人（記得也加你自己）。',
+    id: 'home-fab',
+    when: () => onHome() && D.txs.length === 0,
+    target: () => pickEl('.fab'),
+    title: '👋 記下第一筆吧！',
+    text: '點這個「＋」記錄今天的花費或收入，三秒就記好。',
   },
   {
-    id: 'member-add',
-    when: () => noSheet() && UI.route.name === 'members' && D.members.length === 0,
-    target: () => pickEl('[data-fid="mp-name"]'),
-    title: '輸入名字',
-    text: '打一個名字，按「新增」。可以連續加好幾個人。',
+    id: 'tx-cat',
+    when: () => txSheet() && UI.sheet.form.type !== 'move',
+    target: () => pickEl('.sheet .cat-grid'),
+    title: '① 選分類',
+    text: '點一下花在哪一類。上面可以切換「支出／收入／轉帳」。',
   },
   {
-    id: 'member-me',
-    when: () => noSheet() && UI.route.name === 'members' && D.members.length > 0,
-    target: () => pickEl('.star-on') || pickEl('[data-act="mp_setMe"]'),
-    title: '⭐ 這是「我」',
-    text: '第一個加的人會自動設成你。如果不是，點你自己名字旁的星星，帳本才會顯示「你」要付多少。',
+    id: 'tx-amount',
+    when: txSheet,
+    // 連數字鍵盤一起框起來：不用先關提示就能直接按
+    target: () => {
+      const a = pickEl('.sheet .amount-display');
+      return a ? a.parentElement : null;
+    },
+    place: 'above',
+    title: '② 輸入金額',
+    text: '用下面的鍵盤輸入，也可以打算式，例如 120+80。',
   },
   {
-    id: 'ledger-create',
-    when: () => noSheet() && UI.route.name === 'ledgers' && D.members.length > 0 && D.ledgers.length === 0,
+    id: 'tx-account',
+    when: () => txSheet() && seen('tx-amount'),
+    target: () => {
+      const b = pickEl('.sheet [data-act="tx_acc"]');
+      return b ? b.closest('.field') : null;
+    },
+    title: '③ 用哪個帳戶',
+    text: '現金、銀行、信用卡分開記，首頁就能看到各自的餘額。最後按「記下來」。',
+  },
+  {
+    id: 'home-budget',
+    when: () => onHome() && D.txs.length > 0,
+    target: () => pickEl('.budget-box') || pickEl('.budget-set'),
+    title: '🎯 設個每月預算',
+    text: '設定後會顯示還剩多少、每天平均可以花多少，快超支時記帳會提醒你。',
+  },
+  {
+    id: 'home-accounts',
+    when: () => onHome() && D.txs.length > 0,
+    target: () => pickEl('.accounts-strip'),
+    title: '帳戶餘額',
+    text: '每個帳戶的餘額都在這裡。點一下可以修改名稱或一開始的金額。',
+  },
+  {
+    id: 'nav-groups',
+    when: () => onHome() && D.txs.length > 0 && seen('home-accounts'),
+    target: () => navEl('ledgers'),
+    title: '👥 跟朋友分帳',
+    text: '室友、聚餐、旅行要分錢？到「群組」建立群組、邀請朋友，大家記的帳會即時同步。',
+  },
+
+  /* ---------- 群組 ---------- */
+  {
+    id: 'group-create',
+    when: () => noSheet() && UI.route.name === 'ledgers' && D.ledgers.length === 0,
     target: () => pickEl('.page-head [data-act="openLedgerForm"]'),
-    title: '建立第一本帳本',
+    title: '建立第一個群組',
     text: '室友、聚餐選「日常」；出去玩選「旅行」，還可以開公基金、記外幣。',
   },
   {
     id: 'ledger-open',
     when: () => noSheet() && UI.route.name === 'ledgers' && D.ledgers.some((l) => !l.archived),
     target: () => pickEl('.card.clickable[data-route="ledger"]'),
-    title: '打開帳本',
-    text: '點帳本進去記帳。',
+    title: '打開群組',
+    text: '點群組進去記帳、看誰該給誰多少。',
+  },
+  {
+    id: 'group-invite',
+    when: () => noSheet() && curLedger() && UI.route.tab === 'list',
+    target: () => pickEl('.invite-btn'),
+    title: '邀請朋友一起記',
+    text: '用 LINE 或 Gmail 邀請朋友，他用 Google 登入後就會加入，之後大家記的帳會自動同步。',
   },
   {
     id: 'ledger-fab',
     when: () => noSheet() && curLedger() && UI.route.tab === 'list' && Q.ledgerExpenses(UI.route.id).length === 0,
     target: () => pickEl('.fab'),
-    title: '記下第一筆帳吧！',
-    text: '點這個「＋」新增一筆帳目。',
+    title: '記下第一筆群組帳！',
+    text: '點這個「＋」新增一筆大家要分的帳。',
   },
   {
     id: 'expense-amount',
@@ -125,15 +174,8 @@ const TIPS = [
     text: '先「記錄繳交」每人放進去的錢。之後記帳時付款人選「公基金支付」，就會從這裡扣。',
   },
   {
-    id: 'ledger-menu',
-    when: () => noSheet() && curLedger() && UI.route.tab === 'list' && Q.ledgerExpenses(UI.route.id).length > 0,
-    target: () => pickEl('[data-act="openLedgerMenu"]'),
-    title: '分享給朋友',
-    text: '想讓朋友也看到這本帳？從這裡選「分享給朋友（LINE）」。編輯帳本、匯出也在這裡。',
-  },
-  {
     id: 'help',
-    when: () => noSheet() && D.settings.tipsSeen && D.settings.tipsSeen['ledger-menu'],
+    when: () => noSheet() && seen('ledger-settle'),
     target: () => navEl('help'),
     last: true,
     title: '有問題隨時看這裡',
@@ -156,14 +198,14 @@ function coachRoot() {
 }
 
 function tipSeen(id) {
-  return D.settings.tipsOff || !!(D.settings.tipsSeen && D.settings.tipsSeen[id]);
+  return D.settings.tipsOff || seen(id);
 }
 function markTip(id) {
   A.updateSettings({ tipsSeen: { ...(D.settings.tipsSeen || {}), [id]: true } });
 }
 
 function findTip() {
-  if (D.settings.tipsOff) return null;
+  if (D.settings.tipsOff || typeof CLOUD === 'undefined' || CLOUD.phase !== 'ready') return null;
   for (const t of TIPS) {
     if (tipSeen(t.id)) continue;
     let ok = false;
@@ -228,7 +270,9 @@ function placeCoach() {
   const bw = Math.min(320, W - 24);
   bubble.style.width = bw + 'px';
   const bh = bubble.offsetHeight;
-  const below = y + h + 14 + bh < H - 8 || y < bh + 22;
+  // 有些提示放上面比較好（例如金額：下面是數字鍵盤，不要擋住）
+  const wantAbove = COACH.tip && COACH.tip.place === 'above' && y - 14 - bh >= 8;
+  const below = !wantAbove && (y + h + 14 + bh < H - 8 || y < bh + 22);
   const top = below ? y + h + 14 : y - 14 - bh;
   const cx = x + w / 2;
   const bl = Math.max(12, Math.min(W - bw - 12, cx - bw / 2));
@@ -243,7 +287,7 @@ function coachAfterRender() {
     const t = COACH.tip;
     let still = false;
     try {
-      still = !tipSeen(t.id) && t.when();
+      still = !tipSeen(t.id) && t.when() && CLOUD.phase === 'ready';
     } catch (e) {
       still = false;
     }
@@ -258,10 +302,10 @@ function coachAfterRender() {
   clearTimeout(COACH.timer);
   COACH.timer = setTimeout(() => {
     if (COACH.tip) return;
-    if (UI.toasts.length) return; // 等提示訊息（例如「已記下」＋分享）消失後再出現，避免擋住
+    if (UI.toasts.length) return; // 等提示訊息（例如「已記下」）消失後再出現，避免擋住
     const found = findTip();
     if (!found) return;
-    // 正在打字時不要跳出來擋住（例如連續新增成員），等離開輸入框再說
+    // 正在打字時不要跳出來擋住，等離開輸入框再說
     const a = document.activeElement;
     if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !found.el.contains(a)) return;
     showCoach(found.tip, found.el, true);
@@ -308,5 +352,5 @@ ACT.replayTips = () => {
   hideCoach();
   closeSheet();
   UI.toasts = []; // 有提示訊息時引導會等它消失，重播時直接清掉
-  go({ name: 'ledgers' });
+  go({ name: 'home' });
 };

@@ -654,3 +654,75 @@ label.chip input { width: 18px; height: 18px; accent-color: var(--ink); }
   white-space: pre-wrap; word-break: break-all; font: inherit; font-size: 0.8rem; line-height: 1.55;
   background: var(--paper); border: var(--line-thin); border-radius: var(--radius-sm); color: var(--ink);
 }
+
+/* ===================== v2：登入、個人記帳、群組邀請 ===================== */
+
+/* 登入畫面 */
+.gate { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; background: var(--paper); }
+.gate-card {
+  width: 100%; max-width: 400px; background: var(--white); border: var(--line); border-radius: 24px; box-shadow: var(--shadow);
+  padding: 28px 22px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center;
+}
+.gate-card h1 { font-size: 2rem; }
+.gate-tag { font-weight: 800; }
+.gate-points { list-style: none; padding: 0; margin: 0; text-align: left; display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.gate-points li { background: var(--paper); border: var(--line-thin); border-radius: 12px; padding: 8px 12px; font-size: 0.92rem; }
+.google-btn { background: var(--white); gap: 10px; }
+.google-btn svg { flex-shrink: 0; }
+.gate-spin { width: 40px; height: 40px; border: 4px solid var(--primary-light); border-top-color: var(--ink); border-radius: 50%; animation: gate-spin 0.9s linear infinite; }
+@keyframes gate-spin { to { transform: rotate(360deg); } }
+
+/* 月份切換 */
+.month-switch { display: flex; align-items: center; gap: 2px; border: var(--line-thin); border-radius: 999px; background: var(--white); padding: 2px; }
+.month-switch .icon-btn { width: 34px; height: 34px; }
+.month-switch .icon-btn[disabled] { opacity: 0.3; }
+.month-label { border: none; background: transparent; font-weight: 900; font-family: var(--font-title); font-size: 1rem; padding: 0 4px; min-width: 56px; cursor: pointer; color: var(--ink); }
+
+/* 首頁摘要 */
+.summary-card { background: var(--primary-light); }
+.summary-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.budget-box { background: var(--white); border: var(--line-thin); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+.budget-set { align-self: flex-start; background: var(--white); }
+.meter { height: 14px; border: 2px solid var(--ink); border-radius: 999px; background: var(--paper); overflow: hidden; }
+.meter-fill { height: 100%; background: var(--green); border-right: 2px solid var(--ink); transition: width 300ms ease; }
+.meter-fill.warn { background: var(--tea); }
+.meter-fill.over { background: var(--rose); }
+
+/* 帳戶 */
+.accounts-strip { margin-top: 14px; }
+.account-chip {
+  flex-shrink: 0; min-width: 104px; max-width: 150px; display: flex; flex-direction: column; align-items: flex-start; gap: 0;
+  border: var(--line-thin); border-radius: 16px; background: var(--white); padding: 8px 12px; cursor: pointer; box-shadow: var(--shadow-sm); color: var(--ink);
+}
+.account-chip .e { font-size: 1.3rem; line-height: 1.3; }
+.account-chip.add { min-width: 72px; align-items: center; justify-content: center; border-style: dashed; box-shadow: none; }
+.account-chip:active { transform: translate(2px, 2px); box-shadow: none; }
+.group-mini { margin-bottom: 8px; }
+.account-card img.avatar { object-fit: cover; border: var(--line-thin); border-radius: 50%; }
+.list-item.clickable { cursor: pointer; }
+
+/* 記一筆：分類格 */
+.cat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+@media (max-width: 360px) { .cat-grid { grid-template-columns: repeat(4, 1fr); } }
+.cat-btn { border: none; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; cursor: pointer; color: var(--ink); min-width: 0; }
+.cat-btn .e {
+  width: 44px; height: 44px; border: var(--line-thin); border-radius: 14px; display: flex; align-items: center; justify-content: center;
+  font-size: 1.35rem; transition: transform var(--dur);
+}
+.cat-btn .e.add { background: var(--paper); border-style: dashed; font-weight: 900; }
+.cat-btn .n { font-size: 0.74rem; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-btn.on .e { border: 3px solid var(--ink); box-shadow: var(--shadow-sm); transform: translateY(-2px); }
+.cat-btn.on .n { font-weight: 900; text-decoration: underline; text-underline-offset: 3px; }
+.amount-display.income .value { color: var(--green-ink); }
+.lg-input { font-size: 1.4rem; font-weight: 800; }
+
+/* 群組邀請 */
+.invite-card { background: var(--tea); }
+.invite-btn { background: var(--white); }
+.nav-btn { position: relative; }
+.nav-badge {
+  position: absolute; top: 4px; right: calc(50% - 22px); min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 999px; background: var(--rose); border: 2px solid var(--ink); font-size: 0.7rem; font-weight: 900; line-height: 14px; color: var(--ink);
+}
+.accounts-strip { scrollbar-width: none; }
+.accounts-strip::-webkit-scrollbar { display: none; }

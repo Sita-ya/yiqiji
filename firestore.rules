@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// 一起記 — Firestore 安全規則
+// 貼到 Firebase 主控台：Firestore Database → 規則 → 全部取代 → 發布
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function myEmail() { return request.auth.token.email; }
+
+    // 個人資料：只有自己能讀寫
+    match /users/{uid}/{document=**} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // 邀請連結：登入的人都能讀（邀請碼很長、猜不到），只有建立者能改
+    match /invites/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.by == request.auth.uid;
+      allow update, delete: if signedIn() && resource.data.by == request.auth.uid;
+    }
+
+    match /groups/{gid} {
+      function isMember() { return signedIn() && request.auth.uid in resource.data.memberUids; }
+      function invited() { return signedIn() && myEmail() in resource.data.invitedEmails; }
+      function onlyChanged(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+      function addsOnlyMe() {
+        return request.resource.data.memberUids.toSet() == resource.data.memberUids.toSet().union([request.auth.uid].toSet());
+      }
+
+      // 成員可以讀；被 Gmail 邀請的人也可以讀（才看得到邀請）
+      allow read: if isMember() || invited();
+      // 建立群組：自己必須在成員裡
+      allow create: if signedIn() && request.auth.uid in request.resource.data.memberUids
+                    && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isMember()
+        // 用邀請連結加入：帶著正確的邀請碼，只能把自己加進去
+        || (signedIn() && onlyChanged(['memberUids', 'joinCode']) && addsOnlyMe()
+            && request.resource.data.joinCode == resource.data.inviteCode)
+        // 接受 Gmail 邀請：把自己加進去、把自己的 email 從邀請名單拿掉
+        || (invited() && onlyChanged(['memberUids', 'invitedEmails']) && addsOnlyMe())
+        // 拒絕 Gmail 邀請：只把自己的 email 拿掉
+        || (invited() && onlyChanged(['invitedEmails'])
+            && request.resource.data.invitedEmails.toSet() == resource.data.invitedEmails.toSet().difference([myEmail()].toSet()));
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+
+      // 群組帳目、還款：群組成員才能讀寫
+      match /{sub}/{id} {
+        allow read, write: if signedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/groups/$(gid)).data.memberUids;
+      }
+    }
+  }
+}

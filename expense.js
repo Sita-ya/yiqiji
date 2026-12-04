@@ -6,7 +6,7 @@
 
 function blankForm(ledger, categoryId) {
   const ids = ledger ? ledger.memberIds : [];
-  const me = Q.me();
+  const me = ledger ? Q.me(ledger) : null;
   return {
     ledgerId: ledger ? ledger.id : '',
     expr: '',
@@ -131,9 +131,9 @@ SHEETS.expense = () => {
   const s = UI.sheet;
   const f = s.form;
   const c = expenseCalc(s);
-  if (!c.ledger) return viewSheet({ title: '新增帳目', body: html`<p class="muted">請先建立一個帳本。</p>` });
+  if (!c.ledger) return viewSheet({ title: '新增帳目', body: html`<p class="muted">請先建立一個群組。</p>` });
   const { ledger, order } = c;
-  const me = Q.me();
+  const me = Q.me(ledger);
   const editing = s.editingId ? D.expenses.find((e) => e.id === s.editingId) : null;
   const involved = new Set(editing ? editing.shares.map((x) => x.memberId) : []);
   if (editing && editing.paidBy.kind === 'members') editing.paidBy.payers.forEach((p) => involved.add(p.memberId));
@@ -141,6 +141,11 @@ SHEETS.expense = () => {
   const pickable = Q.sortByUsage(members, Q.ledgerExpenses(ledger.id));
   const cats = Q.categories();
   const cat = Q.category(f.categoryId);
+  if (f.categoryId && !cats.some((x) => x.id === f.categoryId) && cat) {
+    // 別人記的帳用的是他的分類：換成我名單裡同名的分類（有的話）
+    const same = cats.find((x) => x.name === cat.name);
+    if (same) f.categoryId = same.id;
+  }
   const currencies = ['TWD', ...ledger.foreignCurrencies.map((x) => x.code)];
   const activeLedgers = D.ledgers.filter((l) => !l.archived || l.id === ledger.id);
   const blocked = !!c.error || (c.fundShort > 0 && !!s.fundDecision);
@@ -271,8 +276,7 @@ SHEETS.expense = () => {
     </div>
     ${
       editing
-        ? html`<div class="row wrap"><button class="btn sm" type="button" data-act="shareExpense">${icon('share', 16)} 分享這筆</button>
-            <button class="btn sm" type="button" data-act="ex_saveTemplate">${icon('save', 16)} 存為模板</button>
+        ? html`<div class="row wrap"><button class="btn sm" type="button" data-act="ex_saveTemplate">${icon('save', 16)} 存為模板</button>
             <button class="btn sm rose" type="button" data-act="ex_delete">${icon('trash', 16)} 刪除</button></div>`
         : ''
     }
@@ -395,7 +399,7 @@ ACT.ex_payMode = (d) => {
 ACT.ex_multi = (v, el) => (EX().payers[el.dataset.id] = parseNum(v));
 ACT.ex_fundSplit = () => {
   const order = Q.ledger(EX().ledgerId).memberIds;
-  const me = Q.me();
+  const me = Q.me(Q.ledger(EX().ledgerId));
   UI.sheet.fundDecision = { payerId: me && order.includes(me) ? me : order[0] };
 };
 ACT.ex_fundPayer = (v) => (UI.sheet.fundDecision.payerId = v);
@@ -495,8 +499,8 @@ function exBaseFields(f) {
 function exFinish(again, msg, saved) {
   const s = UI.sheet;
   if (s.form.splitMode === 'items') A.bumpFrequentItems(s.form.items.map((i) => i.name));
-  // 存好後提示裡附「分享」，方便馬上傳給朋友
-  toast(msg, saved && !again ? { actionLabel: '分享', onAction: () => openShareOut({ ledgerId: saved.ledgerId, expenseId: saved.id }), ms: 4500 } : undefined);
+  const l = saved ? Q.ledger(saved.ledgerId) : null;
+  toast(l && (l.memberUids || []).length > 1 ? `${msg}，已同步給群組成員` : msg);
   if (!again) return closeSheet();
   const f = s.form;
   f.expr = '';

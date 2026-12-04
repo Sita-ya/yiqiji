@@ -16,22 +16,53 @@ function moveButtons(act, id) {
 }
 
 function viewSettingsPage() {
-  const me = Q.me();
-  const active = D.members.filter((m) => !m.archived);
+  const user = CLOUD.user || {};
+  const meMember = Q.member(Q.me());
   const templates = Q.templates();
   const items = [...D.frequentItems].sort((a, b) => b.usageCount - a.usageCount);
-  const cats = Q.categories();
   const removable = (act, v, label) => html`<span class="chip text">${label}<button class="icon-btn plain" style="width:22px;height:22px" aria-label="移除 ${label}" data-act="${act}" data-v="${v}">${icon('x', 14)}</button></span>`;
+  const bal = accountBalances();
+  const catList = (kind) =>
+    html`<div class="card list" style="padding:4px 10px">${Q.categories(kind).map(
+      (c) => html`<div class="list-item" style="gap:6px"><span class="emoji-badge" style="background:${c.color};width:36px;height:36px">${c.emoji}</span>
+        <span class="grow b">${c.name}</span>${moveButtons('st_moveCategory', c.id)}
+        <button class="icon-btn" aria-label="編輯 ${c.name}" data-act="openCategory" data-id="${c.id}">${icon('pencil', 18)}</button></div>`,
+    )}</div>`;
 
   return html`
     <div class="page-head"><h1>設定</h1></div>
-    <div class="card stack">
-      <label class="field"><span>我是誰（用來計算「我」的淨額與個人統計）</span>
-        <select class="input" data-change="st_me"><option value="">尚未指定</option>${active.map((m) => html`<option value="${m.id}" ${m.id === me ? 'selected' : ''}>${m.name}</option>`)}</select></label>
-      ${active.length ? '' : html`<button class="btn sm" data-act="go" data-route="members">先去新增成員</button>`}
+    <div class="card row account-card">
+      ${user.photo ? html`<img class="avatar" src="${user.photo}" width="48" height="48" alt="" referrerpolicy="no-referrer">` : avatar(meMember, 48)}
+      <div class="grow" style="min-width:0">
+        <div class="b ellipsis">${meMember ? meMember.name : user.name}</div>
+        <div class="tiny muted ellipsis">${user.email || ''}</div>
+        <div class="tiny ${CLOUD.online ? 'pos' : 'warn-text'} b" style="display:flex;align-items:center;gap:4px">${icon('cloud', 14)}${CLOUD.online ? '已登入，資料自動同步' : '離線中，連上網路後自動同步'}${cloudMode() === 'mock' ? '（測試模式）' : ''}</div>
+      </div>
+      <button class="btn sm" data-act="mp_edit" data-id="${Q.me()}">${icon('pencil', 16)} 改名</button>
     </div>
 
-    <h2 style="margin-top:28px">常用功能</h2>
+    ${section(
+      '💳 我的帳戶',
+      '現金、銀行、信用卡分開記，各自看餘額。',
+      html`<button class="btn sm" data-act="openAccount">${icon('plus', 16)} 新增</button>`,
+      html`<div class="card list" style="padding:4px 10px">${Q.accounts().map((a) => {
+        const v = bal.get(a.id) || 0;
+        return html`<div class="list-item clickable" data-act="openAccount" data-id="${a.id}"><span style="font-size:1.4rem">${a.emoji}</span>
+          <span class="grow b">${a.name}</span><span class="num ${v < 0 ? 'neg' : ''}">${money(v)}</span>${icon('right', 18)}</div>`;
+      })}</div>`,
+    )}
+
+    ${section(
+      '🎯 每月預算',
+      D.settings.budget ? `目前每月 ${money(D.settings.budget)}${Object.keys(D.settings.catBudgets || {}).length ? `，另有 ${Object.keys(D.settings.catBudgets).length} 個分類預算` : ''}。` : '還沒設定。設定後首頁會顯示還剩多少、每天可以花多少。',
+      html`<button class="btn sm" data-act="openBudget">${icon('pencil', 16)} ${D.settings.budget ? '調整' : '設定'}</button>`,
+      '',
+    )}
+
+    ${section('📤 支出分類', '', html`<button class="btn sm" data-act="openCategory" data-kind="expense">${icon('plus', 16)} 新增</button>`, catList('expense'))}
+    ${section('📥 收入分類', '', html`<button class="btn sm" data-act="openCategory" data-kind="income">${icon('plus', 16)} 新增</button>`, catList('income'))}
+
+    <h2 style="margin-top:28px">群組記帳常用功能</h2>
 
     ${section(
       '⚡ 快捷記帳模板',
@@ -74,17 +105,6 @@ function viewSettingsPage() {
     ${section('👥 常用成員組合', `目前有 ${D.presets.length} 組。`, '', html`<button class="btn sm" data-act="go" data-route="members">到成員頁管理</button>`)}
 
     ${section(
-      '🏷️ 自訂分類',
-      '',
-      html`<button class="btn sm" data-act="openCategory">${icon('plus', 16)} 新增</button>`,
-      html`<div class="card list" style="padding:4px 10px">${cats.map(
-        (c) => html`<div class="list-item" style="gap:6px"><span class="emoji-badge" style="background:${c.color};width:36px;height:36px">${c.emoji}</span>
-          <span class="grow b">${c.name}</span>${moveButtons('st_moveCategory', c.id)}
-          <button class="icon-btn" aria-label="編輯 ${c.name}" data-act="openCategory" data-id="${c.id}">${icon('pencil', 18)}</button></div>`,
-      )}</div>`,
-    )}
-
-    ${section(
       '🔁 週期性帳目',
       '從模板設定每週或每月自動產生一筆帳目（例如房租、Netflix 分攤）。模板需綁定帳本並設定預設金額。開啟網頁時會自動補上到期的帳目。',
       html`<button class="btn sm" data-act="openRule" ${templates.length ? '' : 'disabled'}>${icon('plus', 16)} 新增</button>`,
@@ -115,7 +135,7 @@ function viewSettingsPage() {
 
     <h2 style="margin-top:32px">資料備份</h2>
     <div class="card stack mt">
-      <div class="notice info small">資料只存在這台裝置的瀏覽器裡，清除瀏覽器資料就會消失，建議定期匯出備份。</div>
+      <div class="notice info small">資料已存在雲端，換手機登入同一個 Google 帳號就會回來。也可以另外匯出一份備份檔自己保存。</div>
       ${D.settings.lastExportAt ? html`<p class="tiny muted">上次匯出：${localTime(D.settings.lastExportAt, false)}</p>` : ''}
       <div class="row wrap">
         <button class="btn primary" data-act="st_export">${icon('download', 20)} 匯出備份</button>
@@ -129,8 +149,11 @@ function viewSettingsPage() {
           : ''
       }
     </div>
-    <div class="center" style="margin-top:28px"><button class="btn sm" data-act="replayTips">${icon('repeat', 16)} 重新播放新手引導</button></div>
-    <p class="tiny muted center" style="margin-top:16px">一起記 v1.0 · 資料儲存在本機 · 不需登入 · <a href="test.html" target="_blank" rel="noopener">驗收測試</a></p>`;
+    <div class="row wrap" style="margin-top:28px;justify-content:center">
+      <button class="btn sm" data-act="replayTips">${icon('repeat', 16)} 重新播放新手引導</button>
+      <button class="btn sm rose" data-act="signOut">${icon('logout', 16)} 登出</button>
+    </div>
+    <p class="tiny muted center" style="margin-top:16px">一起記 v2.0 · Google 登入 · 雲端即時同步 · <a href="test.html" target="_blank" rel="noopener">驗收測試</a></p>`;
 }
 
 ACT.st_me = (v) => A.updateSettings({ meId: v || undefined });
@@ -170,7 +193,6 @@ ACT.st_import = (files) => {
   const file = files && files[0];
   if (!file) return SKIP;
   file.text().then((text) => {
-    if (/"app"\s*:\s*"yiqiji-share"/.test(text.slice(0, 200))) return receiveShare(readShareText(text)); // 朋友的分享檔
     try {
       const parsed = parseBackup(text);
       openSheet({ type: 'import', ...parsed });
@@ -199,15 +221,15 @@ SHEETS.import = () => {
         ${m.exportedAt ? html`<span class="small">匯出時間：${localTime(m.exportedAt)}</span>` : ''}
         <span class="small">成員 ${m.members} 位 · 帳本 ${m.ledgers} 本 · 帳目 ${m.expenses} 筆 · 還款 ${m.settlements} 筆 · 模板 ${m.templates} 個</span></div>
       <button class="btn primary block" data-act="im_run" data-mode="merge">合併（保留現有資料，只加入新的）</button>
-      <button class="btn rose block" data-act="im_run" data-mode="replace">覆蓋（以備份取代全部資料）</button>
+      <button class="btn rose block" data-act="im_run" data-mode="replace">覆蓋個人紀錄與設定（群組只會加入、不會刪除）</button>
     </div>`,
   });
 };
 ACT.im_run = (d) => {
-  if (d.mode === 'replace' && !confirm('覆蓋會刪除這台裝置上目前所有資料，確定嗎？')) return SKIP;
+  if (d.mode === 'replace' && !confirm('覆蓋會用備份取代你目前的個人收支、帳戶、分類與設定，確定嗎？')) return SKIP;
   A.importData(UI.sheet.data, d.mode);
   closeSheet();
-  toast(d.mode === 'replace' ? '已用備份覆蓋所有資料' : '已合併備份資料');
+  toast(d.mode === 'replace' ? '已用備份覆蓋個人資料' : '已合併備份資料');
 };
 
 /* ---------------- 模板 ---------------- */
@@ -341,15 +363,24 @@ ACT.fi_delete = () => {
 /* ---------------- 分類 ---------------- */
 ACT.openCategory = (d) => {
   const c = d && d.id ? Q.category(d.id) : null;
-  openSheet({ type: 'category', id: c ? c.id : null, moveTo: '', draft: c ? { ...c } : { name: '', emoji: '✨', color: MEMBER_COLORS[D.categories.length % MEMBER_COLORS.length] } });
+  const kind = (c && c.kind) || (d && d.kind) || 'expense';
+  // 從記帳畫面點「新增分類」：存好後回到記帳畫面
+  const back = UI.sheet && UI.sheet.type === 'tx' ? UI.sheet : null;
+  openSheet({
+    type: 'category',
+    id: c ? c.id : null,
+    moveTo: '',
+    back,
+    draft: c ? { ...c, kind } : { name: '', emoji: kind === 'income' ? '💰' : '✨', color: MEMBER_COLORS[D.categories.length % MEMBER_COLORS.length], kind },
+  });
 };
 SHEETS.category = () => {
   const s = UI.sheet;
   const d = s.draft;
-  const others = Q.categories().filter((c) => c.id !== s.id);
-  const used = s.id ? D.expenses.filter((e) => e.categoryId === s.id).length : 0;
+  const others = Q.categories(d.kind).filter((c) => c.id !== s.id);
+  const used = s.id ? D.expenses.filter((e) => e.categoryId === s.id).length + D.txs.filter((t) => t.categoryId === s.id).length : 0;
   return viewSheet({
-    title: s.id ? '編輯分類' : '新增分類',
+    title: s.id ? '編輯分類' : d.kind === 'income' ? '新增收入分類' : '新增支出分類',
     body: html`<div class="stack loose">
       <div class="row" style="align-items:flex-end">
         <label class="field"><span>圖示</span><input class="input center" style="width:70px;font-size:1.4rem" maxlength="4" data-fid="ct-emoji" data-input="ct_emoji" value="${d.emoji}"></label>
@@ -385,8 +416,12 @@ ACT.ct_save = () => {
   const d = s.draft;
   if (!d.name.trim() || !d.emoji.trim()) return toast('請輸入名稱與圖示');
   if (s.id) A.updateCategory(s.id, { name: d.name.trim(), emoji: d.emoji.trim(), color: d.color });
-  else A.addCategory({ name: d.name.trim(), emoji: d.emoji.trim(), color: d.color });
-  closeSheet();
+  else {
+    const id = A.addCategory({ name: d.name.trim(), emoji: d.emoji.trim(), color: d.color, kind: d.kind || 'expense' });
+    if (s.back) s.back.form.categoryId = id;
+  }
+  if (s.back) UI.sheet = s.back;
+  else closeSheet();
 };
 ACT.ct_delete = () => {
   A.deleteCategory(UI.sheet.id, UI.sheet.moveTo);

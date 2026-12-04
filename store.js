@@ -36,22 +36,38 @@ function localTime(iso, withTime = true) {
   return withTime ? `${dateStr(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : dateStr(d);
 }
 
+function defaultIncomeCategories(start) {
+  return INCOME_CATEGORIES.map((c, i) => ({ ...c, id: uid(), kind: 'income', order: (start || 0) + i }));
+}
+
 function defaultData() {
   return {
     schemaVersion: SCHEMA_VERSION,
     members: [],
     presets: [],
-    ledgers: [],
-    expenses: [],
+    ledgers: [], // 群組（共用帳本）
+    expenses: [], // 群組帳目
     settlements: [],
-    categories: DEFAULT_CATEGORIES.map((c, i) => ({ ...c, id: uid(), order: i })),
+    txs: [], // 個人收支 {id, type: out|in|move, amount, accountId, toAccountId, categoryId, title, date}
+    accounts: [], // 個人帳戶 {id, name, emoji, initial, order, archived}
+    categories: [...DEFAULT_CATEGORIES.map((c, i) => ({ ...c, id: uid(), order: i })), ...defaultIncomeCategories(DEFAULT_CATEGORIES.length)],
     templates: [],
     frequentItems: [],
     recurring: [],
-    deleted: [], // 刪除紀錄 {id, ledgerId, at}：分享同步時讓朋友那邊也刪掉
-    memberAliases: {}, // 朋友手機上的成員 id → 本機成員 id
-    settings: { quickAmounts: [50, 100, 500, 1000], tags: ['#代墊', '#要報帳'], firstUseAt: nowISO() },
+    deleted: [],
+    settings: {
+      quickAmounts: [50, 100, 500, 1000],
+      tags: ['#代墊', '#要報帳'],
+      firstUseAt: nowISO(),
+      budget: 0, // 每月總預算（0＝不設定）
+      catBudgets: {}, // 分類預算 {categoryId: 金額}
+      archived: {}, // 自己封存的群組 {groupId: true}（只影響自己）
+    },
   };
+}
+
+function defaultAccounts() {
+  return DEFAULT_ACCOUNTS.map((a, i) => ({ ...a, id: uid(), initial: 0, order: i, archived: false }));
 }
 
 /** 資料遷移：依 schemaVersion 逐版升級 */
@@ -65,29 +81,20 @@ function migrate(data) {
   return out;
 }
 
-function loadData() {
-  const base = defaultData();
+/** 舊版（只存在本機）的資料：登入後可以搬到雲端 */
+function loadLegacyData() {
   const raw = storage.get('data');
-  if (!raw) return base;
-  const d = migrate(raw);
-  return {
-    ...base,
-    ...d,
-    categories: d.categories && d.categories.length ? d.categories : base.categories,
-    settings: { ...base.settings, ...(d.settings || {}) },
-  };
+  if (!raw || !((raw.ledgers || []).length || (raw.expenses || []).length || (raw.members || []).length)) return null;
+  return migrate(raw);
 }
 
-/* 目前資料（D）與畫面狀態（UI） */
-let D = loadData();
-let saveTimer = null;
+/* 目前資料（D）與畫面狀態（UI）。資料存在雲端（cloud.js），登入後才會載入 */
+let D = defaultData();
 
 function commit(patch) {
   D = { ...D, ...patch };
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => storage.set('data', D), 120);
+  if (typeof cloudAfterCommit === 'function') cloudAfterCommit(); // 把變動同步到雲端
 }
-window.addEventListener('beforeunload', () => storage.set('data', D));
 
 /* ---------------- 查詢 ---------------- */
 
@@ -95,11 +102,32 @@ const Q = {
   member: (id) => D.members.find((m) => m.id === id),
   name: (id) => (id === FUND_ID ? '公基金' : (Q.member(id) || { name: '?' }).name),
   ledger: (id) => D.ledgers.find((l) => l.id === id),
-  category: (id) => D.categories.find((c) => c.id === id),
-  categories: () => [...D.categories].sort((a, b) => a.order - b.order),
+  /** 自己的分類；找不到時用群組裡別人的分類（群組文件會附上用到的分類） */
+  category: (id) => D.categories.find((c) => c.id === id) || Q.groupCategory(id),
+  groupCategory(id) {
+    for (const l of D.ledgers) {
+      const c = (l.cats || []).find((x) => x.id === id);
+      if (c) return c;
+    }
+    return undefined;
+  },
+  /** kind：'expense'（預設）或 'income' */
+  categories: (kind) => [...D.categories].filter((c) => (c.kind || 'expense') === (kind || 'expense')).sort((a, b) => a.order - b.order),
   templates: () => [...D.templates].sort((a, b) => a.order - b.order),
   ledgerExpenses: (id) => D.expenses.filter((e) => e.ledgerId === id),
-  me: () => D.settings.meId,
+  account: (id) => D.accounts.find((a) => a.id === id),
+  accounts: () => [...D.accounts].filter((a) => !a.archived).sort((a, b) => a.order - b.order),
+  myUid: () => (typeof CLOUD !== 'undefined' && CLOUD.user ? CLOUD.user.uid : null),
+  /** 「我」：給群組時，找群組裡綁定我的 Google 帳號的那位；不給群組時是自己的成員資料 */
+  me(ledger) {
+    if (!ledger) return D.settings.meId;
+    const uidMe = Q.myUid();
+    const hit = uidMe && ledger.memberIds.find((id) => (Q.member(id) || {}).uid === uidMe);
+    if (hit) return hit;
+    return ledger.memberIds.includes(D.settings.meId) ? D.settings.meId : undefined;
+  },
+  /** 成員名單裡要顯示的人：綁定我帳號的「分身」（在別人群組裡選的自己）不重複顯示 */
+  visibleMembers: () => D.members.filter((m) => !(m.uid && m.uid === Q.myUid() && m.id !== D.settings.meId)),
   nodeName(id, ledger) {
     if (id === FUND_ID) {
       const c = ledger.fund ? Q.member(ledger.fund.custodianId) : null;
@@ -149,14 +177,15 @@ function swapOrder(list, id, dir) {
 }
 
 const A = {
-  addMember(name, emoji) {
+  addMember(name, emoji, extra) {
     const id = uid();
-    commit({ members: [...D.members, { id, name: name.trim(), emoji: emoji || undefined, color: MEMBER_COLORS[D.members.length % MEMBER_COLORS.length], archived: false, createdAt: nowISO() }] });
+    const now = nowISO();
+    commit({ members: [...D.members, { id, name: name.trim(), emoji: emoji || undefined, color: MEMBER_COLORS[D.members.length % MEMBER_COLORS.length], archived: false, createdAt: now, updatedAt: now, ...(extra || {}) }] });
     if (!D.settings.meId) A.updateSettings({ meId: id });
     return id;
   },
   updateMember(id, patch) {
-    commit({ members: D.members.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
+    commit({ members: D.members.map((m) => (m.id === id ? { ...m, ...patch, updatedAt: nowISO() } : m)) });
   },
   deleteMember(id) {
     if (Q.isMemberUsed(id)) return false;
@@ -183,16 +212,21 @@ const A = {
     return id;
   },
   updateLedger(id, patch) {
-    // 封存只是自己的整理，不算內容修改
+    // 封存只是自己的整理（記在自己的設定裡），不影響群組其他人
     const touch = Object.keys(patch).some((k) => k !== 'archived') ? { updatedAt: nowISO() } : {};
-    commit({ ledgers: D.ledgers.map((l) => (l.id === id ? { ...l, ...patch, ...touch } : l)) });
+    const archived = 'archived' in patch ? { ...(D.settings.archived || {}), [id]: !!patch.archived } : null;
+    commit({
+      ledgers: D.ledgers.map((l) => (l.id === id ? { ...l, ...patch, ...touch } : l)),
+      ...(archived ? { settings: { ...D.settings, archived } } : {}),
+    });
   },
   duplicateLedger(id) {
     const src = Q.ledger(id);
     if (!src) return null;
     const nid = uid();
+    const { memberUids, ownerUid, inviteCode, invitedEmails, cats, ...rest } = src; // 雲端欄位不複製，會當成新群組
     commit({
-      ledgers: [...D.ledgers, { ...src, id: nid, name: `${src.name}（複製）`, archived: false, createdAt: nowISO(), fund: src.fund ? { ...src.fund, contributions: [] } : undefined }],
+      ledgers: [...D.ledgers, { ...rest, id: nid, name: `${src.name}（複製）`, archived: false, createdAt: nowISO(), updatedAt: nowISO(), fund: src.fund ? { ...src.fund, contributions: [] } : undefined }],
     });
     return nid;
   },
@@ -244,7 +278,9 @@ const A = {
   },
 
   addCategory(c) {
-    commit({ categories: [...D.categories, { ...c, id: uid(), order: D.categories.length }] });
+    const id = uid();
+    commit({ categories: [...D.categories, { ...c, id, order: D.categories.length }] });
+    return id;
   },
   updateCategory(id, patch) {
     commit({ categories: D.categories.map((c) => (c.id === id ? { ...c, ...patch } : c)) });
@@ -253,12 +289,51 @@ const A = {
     commit({
       categories: Q.categories().filter((c) => c.id !== id).map((c, i) => ({ ...c, order: i })),
       expenses: D.expenses.map((e) => (e.categoryId === id ? { ...e, categoryId: moveTo } : e)),
+      txs: D.txs.map((t) => (t.categoryId === id ? { ...t, categoryId: moveTo, updatedAt: nowISO() } : t)),
       templates: D.templates.map((t) => (t.categoryId === id ? { ...t, categoryId: moveTo } : t)),
       frequentItems: D.frequentItems.map((f) => (f.categoryId === id ? { ...f, categoryId: moveTo } : f)),
     });
   },
   moveCategory(id, dir) {
-    commit({ categories: swapOrder(D.categories, id, dir) });
+    // 支出、收入分類各自排序
+    const kind = (Q.category(id) || {}).kind || 'expense';
+    const same = D.categories.filter((c) => (c.kind || 'expense') === kind);
+    const moved = swapOrder(same, id, dir);
+    commit({ categories: D.categories.map((c) => moved.find((m) => m.id === c.id) || c) });
+  },
+
+  /* ---------- 個人收支 ---------- */
+  upsertTx(t) {
+    const now = nowISO();
+    const saved = { ...t, id: t.id || uid(), createdAt: t.createdAt || now, updatedAt: now };
+    commit({ txs: D.txs.some((x) => x.id === saved.id) ? D.txs.map((x) => (x.id === saved.id ? saved : x)) : [...D.txs, saved] });
+    return saved;
+  },
+  deleteTx(id) {
+    const t = D.txs.find((x) => x.id === id);
+    commit({ txs: D.txs.filter((x) => x.id !== id) });
+    return t;
+  },
+  restoreTx(t) {
+    if (!D.txs.some((x) => x.id === t.id)) commit({ txs: [...D.txs, { ...t, updatedAt: nowISO() }] });
+  },
+  upsertAccount(a) {
+    if (a.id && D.accounts.some((x) => x.id === a.id)) {
+      commit({ accounts: D.accounts.map((x) => (x.id === a.id ? { ...x, ...a } : x)) });
+      return a.id;
+    }
+    const id = uid();
+    commit({ accounts: [...D.accounts, { initial: 0, archived: false, ...a, id, order: D.accounts.length }] });
+    return id;
+  },
+  deleteAccount(id) {
+    // 用過的帳戶只能封存，紀錄才不會壞掉
+    if (D.txs.some((t) => t.accountId === id || t.toAccountId === id)) {
+      commit({ accounts: D.accounts.map((x) => (x.id === id ? { ...x, archived: true } : x)) });
+      return 'archived';
+    }
+    commit({ accounts: D.accounts.filter((x) => x.id !== id) });
+    return 'deleted';
   },
 
   upsertTemplate(t) {
@@ -311,6 +386,7 @@ const A = {
         created.push(
           buildExpense(
             {
+              id: `r${rule.id}${next.replace(/-/g, '')}`, // 固定 id：兩台裝置同時補建也不會重複
               ledgerId: ledger.id,
               date: next,
               title: tpl.title || tpl.name,
@@ -330,7 +406,7 @@ const A = {
       }
       return next === rule.nextDate ? rule : { ...rule, nextDate: next };
     });
-    if (created.length) commit({ expenses: [...D.expenses, ...created], recurring: rules });
+    if (created.length) commit({ expenses: [...D.expenses.filter((e) => !created.some((c) => c.id === e.id)), ...created], recurring: rules });
     return created;
   },
 
@@ -339,9 +415,19 @@ const A = {
   },
   importData(data, mode) {
     if (mode === 'replace') {
+      // 雲端版：覆蓋只換掉個人資料與設定；群組是大家共用的，只會加入、不會刪別人的東西
       const base = defaultData();
-      commit({ ...base, ...data, settings: { ...base.settings, ...data.settings }, categories: data.categories && data.categories.length ? data.categories : base.categories });
-      return;
+      const { ledgers, expenses, settlements, ...own } = data;
+      commit({
+        ...own,
+        members: [...D.members.filter((m) => !(data.members || []).some((x) => x.id === m.id)), ...(data.members || [])],
+        settings: { ...base.settings, ...data.settings, meId: D.settings.meId, archived: D.settings.archived },
+        categories: data.categories && data.categories.length ? data.categories : base.categories,
+        txs: data.txs || [],
+        accounts: data.accounts && data.accounts.length ? data.accounts : D.accounts,
+      });
+      mode = 'merge';
+      data = { ledgers, expenses, settlements };
     }
     const merge = (cur, inc) => {
       const ids = new Set(cur.map((x) => x.id));
@@ -358,8 +444,8 @@ const A = {
       templates: merge(D.templates, data.templates),
       frequentItems: merge(D.frequentItems, data.frequentItems),
       recurring: merge(D.recurring, data.recurring),
-      deleted: merge(D.deleted, data.deleted),
-      memberAliases: { ...(data.memberAliases || {}), ...D.memberAliases },
+      txs: merge(D.txs, data.txs),
+      accounts: merge(D.accounts, data.accounts),
       settings: {
         ...D.settings,
         quickAmounts: [...new Set([...D.settings.quickAmounts, ...(s.quickAmounts || [])])],

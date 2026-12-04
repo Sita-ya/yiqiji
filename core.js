@@ -14,13 +14,33 @@ const CHART_COLORS = ['#8FB3C7', '#D4A5A0', '#A8BFA3', '#D9C4A8', '#B9AFCB', '#D
 const DEFAULT_CATEGORIES = [
   { name: '餐飲', emoji: '🍜', color: '#D4A5A0' },
   { name: '交通', emoji: '🚌', color: '#8FB3C7' },
-  { name: '住宿', emoji: '🏨', color: '#B9AFCB' },
   { name: '日用品', emoji: '🧻', color: '#A8BFA3' },
-  { name: '娛樂', emoji: '🎡', color: '#E2B89F' },
-  { name: '門票', emoji: '🎫', color: '#9FBDB5' },
   { name: '購物', emoji: '🛍️', color: '#D6B3C2' },
+  { name: '娛樂', emoji: '🎡', color: '#E2B89F' },
+  { name: '居家', emoji: '🏠', color: '#C7C29A' },
+  { name: '醫療', emoji: '💊', color: '#B7C4D8' },
+  { name: '學習', emoji: '📚', color: '#9FBDB5' },
+  { name: '住宿', emoji: '🏨', color: '#B9AFCB' },
+  { name: '門票', emoji: '🎫', color: '#9FBDB5' },
   { name: '其他', emoji: '📌', color: '#D9C4A8' },
 ];
+
+/** 收入分類（kind: 'income'） */
+const INCOME_CATEGORIES = [
+  { name: '薪水', emoji: '💼', color: '#A8BFA3' },
+  { name: '獎金', emoji: '🎁', color: '#E2B89F' },
+  { name: '兼職', emoji: '🧑‍💻', color: '#8FB3C7' },
+  { name: '投資', emoji: '📈', color: '#9FBDB5' },
+  { name: '零用錢', emoji: '🧧', color: '#D4A5A0' },
+  { name: '其他收入', emoji: '💰', color: '#D9C4A8' },
+];
+
+const DEFAULT_ACCOUNTS = [
+  { name: '現金', emoji: '👛' },
+  { name: '銀行', emoji: '🏦' },
+  { name: '信用卡', emoji: '💳' },
+];
+const ACCOUNT_EMOJIS = ['👛', '🏦', '💳', '🐷', '📱', '🚇', '💴', '🏧', '🎫', '🪙'];
 
 const COMMON_CURRENCIES = [
   { code: 'JPY', name: '日圓', rate: 0.215 },

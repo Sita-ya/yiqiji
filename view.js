@@ -37,7 +37,7 @@ function html(strings, ...vals) {
 /* ---------------- 畫面狀態 ---------------- */
 
 const UI = {
-  route: { name: 'ledgers' },
+  route: { name: 'home' },
   sheet: null, // { type, ... }
   toasts: [],
   filters: null,
@@ -166,7 +166,7 @@ document.addEventListener('change', (ev) => {
 
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && UI.sheet) {
-    closeSheet();
+    ACT.closeSheet();
     render();
     return;
   }
@@ -259,7 +259,8 @@ function openSheet(sheet) {
 function closeSheet() {
   UI.sheet = null;
 }
-ACT.closeSheet = () => closeSheet();
+// 從另一個抽屜打開的（例如記帳時新增分類），關閉時回到原本的抽屜
+ACT.closeSheet = () => (UI.sheet && UI.sheet.back ? (UI.sheet = UI.sheet.back) : closeSheet());
 
 function viewSheet({ title, body, footer, key }) {
   return html`<div class="sheet-backdrop" data-act="closeSheet"></div>
@@ -315,6 +316,9 @@ const ICONS = {
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9.3a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4.2M12 17.6v.2"/>',
   share: '<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.2 10.8l7.6-4.1M8.2 13.2l7.6 4.1"/>',
   repeat: '<path d="M4 11V9a3 3 0 0 1 3-3h12l-3-3M20 13v2a3 3 0 0 1-3 3H5l3 3"/>',
+  wallet: '<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><rect x="4" y="8" width="16.5" height="11.5" rx="2.5"/><path d="M15.5 13.75h2.5"/>',
+  logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/>',
+  cloud: '<path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.7 4.7 0 0 0 7 18.5z"/>',
 };
 
 function icon(name, size, cls) {

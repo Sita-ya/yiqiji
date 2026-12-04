@@ -6,36 +6,54 @@
 /* =============================== 帳本列表 =============================== */
 
 function viewLedgersPage() {
-  const active = D.ledgers.filter((l) => !l.archived).reverse();
-  const archived = D.ledgers.filter((l) => l.archived).reverse();
+  const byNew = (a, b) => (b.createdAt || '').localeCompare(a.createdAt || '');
+  const active = D.ledgers.filter((l) => !l.archived).sort(byNew);
+  const archived = D.ledgers.filter((l) => l.archived).sort(byNew);
+  const invites = (typeof CLOUD !== 'undefined' ? CLOUD.invites : []).filter((i) => !Q.ledger(i.gid));
   return html`
     <div class="page-head">
-      <img src="icon.svg" width="36" height="36" alt="" class="mobile-only">
-      <h1>帳本</h1>
-      <button class="btn sm" data-act="openSharePaste">${icon('share', 18)} 收到分享</button>
-      <button class="btn primary sm" data-act="openLedgerForm">${icon('plus', 18)} 建立帳本</button>
+      <h1>群組</h1>
+      <button class="btn sm" data-act="go" data-route="members">${icon('users', 18)} 成員</button>
+      <button class="btn primary sm" data-act="openLedgerForm">${icon('plus', 18)} 建立群組</button>
     </div>
+    ${invites.map(
+      (i) => html`<div class="card invite-card stack tight mb">
+        <div class="row">${icon('userPlus', 22)}<div class="grow"><b>有人邀請你加入「${i.name}」</b><div class="tiny muted">已有 ${i.memberCount} 人加入</div></div></div>
+        <div class="row"><button class="btn sm ghost" data-act="inv_decline" data-id="${i.gid}">略過</button><button class="btn sm primary grow" data-act="inv_accept" data-id="${i.gid}">加入群組</button></div>
+      </div>`,
+    )}
+    <p class="small muted mb">跟室友、朋友、旅伴一起記的帳放在群組裡。邀請朋友用 Google 帳號加入後，大家記的帳會即時同步。</p>
     ${templateBar()}
     ${
       active.length === 0
-        ? emptyState('還沒有帳本，建立第一本來記帳吧！', html`<button class="btn primary" data-act="openLedgerForm">${icon('plus', 18)} 建立帳本</button>`)
+        ? emptyState('還沒有群組，建立一個，再邀請朋友加入吧！', html`<button class="btn primary" data-act="openLedgerForm">${icon('plus', 18)} 建立群組</button>`)
         : html`<div class="stack loose">${active.map(ledgerCard)}</div>`
     }
     ${
       archived.length
         ? html`<div class="mt">
-            <button class="btn ghost sm mt" data-act="toggleArchivedLedgers">${icon('archive', 18)} 已封存帳本（${archived.length}）</button>
+            <button class="btn ghost sm mt" data-act="toggleArchivedLedgers">${icon('archive', 18)} 已封存群組（${archived.length}）</button>
             ${UI.showArchivedLedgers ? html`<div class="stack mt expand">${archived.map(ledgerCard)}</div>` : ''}
           </div>`
         : ''
     }`;
 }
 ACT.toggleArchivedLedgers = () => (UI.showArchivedLedgers = !UI.showArchivedLedgers);
+ACT.inv_accept = (d) => {
+  const inv = CLOUD.invites.find((i) => i.gid === d.id);
+  acceptEmailInvite(d.id)
+    .then(() => toast(`已加入「${inv ? inv.name : '群組'}」`))
+    .catch((e) => syncError(e, 'accept'));
+  return SKIP;
+};
+ACT.inv_decline = (d) => {
+  declineEmailInvite(d.id).catch((e) => syncError(e, 'decline'));
+};
 
 function ledgerCard(l) {
   const exps = Q.ledgerExpenses(l.id);
   const total = exps.reduce((s, e) => s + e.amount, 0);
-  const me = Q.me();
+  const me = Q.me(l);
   const mine = me && l.memberIds.includes(me) ? computeBalances(l, D.expenses, D.settlements).members.find((m) => m.memberId === me) : null;
   const ms = l.memberIds.map(Q.member).filter(Boolean);
   return html`<div class="card clickable stack" style="background:${l.type === 'trip' ? 'var(--primary-light)' : 'var(--white)'};${l.archived ? 'opacity:.7' : ''}" data-act="go" data-route="ledger" data-id="${l.id}" data-tab="list" role="link" tabindex="0">
@@ -44,7 +62,7 @@ function ledgerCard(l) {
       <h3 class="grow ellipsis">${l.name}</h3>
       ${l.type === 'trip' && l.startDate ? html`<span class="small muted">${shortDate(l.startDate)}${l.endDate ? '–' + shortDate(l.endDate) : ''}</span>` : ''}
     </div>
-    <div class="row between">${avatarStack(ms)}<span class="small muted">${exps.length} 筆</span></div>
+    <div class="row between">${avatarStack(ms)}<span class="small muted">${(l.memberUids || []).length > 1 ? `👥 ${(l.memberUids || []).length} 人同步中 · ` : ''}${exps.length} 筆</span></div>
     <div class="row between" style="align-items:flex-end">
       <div><div class="tiny muted b">總支出</div>${moneyEl(total, { cls: 'big-number' })}</div>
       ${
@@ -93,10 +111,11 @@ ACT.openLedgerForm = (d) => {
 SHEETS.ledgerForm = () => {
   const s = UI.sheet;
   const d = s.draft;
-  const selectable = D.members.filter((m) => !m.archived || d.memberIds.includes(m.id));
+  const visible = Q.visibleMembers();
+  const selectable = D.members.filter((m) => d.memberIds.includes(m.id) || (!m.archived && visible.includes(m)));
   const fund = d.fund;
   const body = html`<div class="stack loose">
-    <label class="field"><span>帳本名稱</span>
+    <label class="field"><span>群組名稱</span>
       <input class="input" data-fid="lf-name" data-input="lf_name" maxlength="30" value="${d.name}" placeholder="${d.type === 'trip' ? '例如：沖繩四天三夜' : '例如：室友生活費'}"></label>
     <div class="field"><span>類型</span>${segment('lf_type', d.type, [
       { value: 'daily', label: '🏠 日常' },
@@ -113,6 +132,7 @@ SHEETS.ledgerForm = () => {
         <input class="input sm grow" data-fid="lf-new" data-input="lf_newName" data-enter="lf_addNew" placeholder="新成員名字" value="${s.newName}">
         <button class="btn sm" type="button" data-act="lf_addNew">${icon('userPlus', 16)} 加入</button>
       </div>
+      <p class="tiny muted">先把一起分帳的人加進名單（朋友沒用 App 也可以記）。建立後按「邀請朋友」，朋友登入就能一起即時記帳。</p>
     </div>
     ${
       d.type === 'trip'
@@ -151,9 +171,9 @@ SHEETS.ledgerForm = () => {
     }
   </div>`;
   return viewSheet({
-    title: s.editingId ? '編輯帳本' : '建立帳本',
+    title: s.editingId ? '編輯群組' : '建立群組',
     body,
-    footer: html`<button class="btn primary block lg" data-act="lf_save">${s.editingId ? '儲存' : '建立帳本'}</button>`,
+    footer: html`<button class="btn primary block lg" data-act="lf_save">${s.editingId ? '儲存' : '建立群組'}</button>`,
   });
 };
 
@@ -181,7 +201,7 @@ ACT.lf_newName = (v) => {
 ACT.lf_addNew = () => {
   const n = (UI.sheet.newName || '').trim();
   if (!n) return SKIP;
-  const existing = D.members.find((m) => m.name === n && !m.archived);
+  const existing = Q.visibleMembers().find((m) => m.name === n && !m.archived);
   const id = existing ? existing.id : A.addMember(n);
   if (!LF().memberIds.includes(id)) LF().memberIds.push(id);
   UI.sheet.newName = '';
@@ -205,7 +225,7 @@ ACT.lf_curAdd = () => {
 ACT.lf_curDel = (d) => LF().foreignCurrencies.splice(Number(d.i), 1);
 ACT.lf_fund = (checked) => {
   const d = LF();
-  const me = Q.me();
+  const me = Q.me(d);
   d.fund = {
     enabled: checked,
     custodianId: (d.fund && d.fund.custodianId) || (d.memberIds.includes(me) ? me : d.memberIds[0] || ''),
@@ -220,15 +240,24 @@ ACT.lf_alert = (v) => {
 };
 ACT.lf_save = () => {
   const d = LF();
-  if (!d.name.trim()) return toast('請輸入帳本名稱');
+  if (!d.name.trim()) return toast('請輸入群組名稱');
   if (!d.memberIds.length) return toast('請至少選一位成員');
   if (d.fund && d.fund.enabled && !d.memberIds.includes(d.fund.custodianId)) return toast('請指定公基金保管人');
-  const clean = { ...d, name: d.name.trim(), foreignCurrencies: d.foreignCurrencies.filter((c) => c.code && c.rateToBase > 0) };
+  // 雲端欄位由 cloud.js 管理，不跟著表單存
+  const { memberUids, ownerUid, inviteCode, invitedEmails, cats, archived, ...rest } = d;
+  const clean = { ...rest, name: d.name.trim(), foreignCurrencies: d.foreignCurrencies.filter((c) => c.code && c.rateToBase > 0) };
   const editingId = UI.sheet.editingId;
   closeSheet();
   if (editingId) {
+    const before = Q.ledger(editingId);
+    // 從名單拿掉已加入的朋友：他的 Google 帳號也一起移出群組
+    const removedUids = before.memberIds
+      .filter((id) => !clean.memberIds.includes(id))
+      .map((id) => (Q.member(id) || {}).uid)
+      .filter((u) => u && u !== Q.myUid() && (before.memberUids || []).includes(u));
     A.updateLedger(editingId, clean);
-    toast('已儲存帳本設定');
+    if (removedUids.length) removeGroupUids(editingId, removedUids);
+    toast('已儲存群組設定');
   } else {
     const id = A.addLedger(clean);
     go({ name: 'ledger', id, tab: 'list' });
@@ -239,7 +268,8 @@ ACT.lf_save = () => {
 
 function viewLedgerPage(id, tab) {
   const ledger = Q.ledger(id);
-  if (!ledger) return emptyState('找不到這個帳本', html`<button class="btn" data-act="go" data-route="ledgers">回帳本列表</button>`, 'notebook');
+  if (!ledger) return emptyState('找不到這個群組（可能還在同步，或你已經不在群組裡）', html`<button class="btn" data-act="go" data-route="ledgers">回群組列表</button>`, 'notebook');
+  const synced = (ledger.memberUids || []).length;
   const fundOn = ledger.type === 'trip' && ledger.fund && ledger.fund.enabled;
   const tabs = [{ key: 'list', label: '明細' }, ...(fundOn ? [{ key: 'fund', label: '公基金' }] : []), { key: 'settle', label: '結算' }, { key: 'stats', label: '統計' }];
   const current = tab === 'fund' && !fundOn ? 'list' : tab;
@@ -249,7 +279,9 @@ function viewLedgerPage(id, tab) {
       <h1 class="ellipsis">${ledger.type === 'trip' ? '✈️ ' : ''}${ledger.name}</h1>
       <button class="icon-btn" aria-label="更多" data-act="openLedgerMenu" data-id="${ledger.id}">${icon('dots', 20)}</button>
     </div>
-    <div class="row mb">${avatarStack(ledger.memberIds.map(Q.member).filter(Boolean), 28, 8)}${ledger.archived ? html`<span class="chip text tiny">已封存</span>` : ''}</div>
+    <div class="row mb wrap">${avatarStack(ledger.memberIds.map(Q.member).filter(Boolean), 28, 8)}${ledger.archived ? html`<span class="chip text tiny">已封存</span>` : ''}
+      <span class="grow tiny muted">${synced > 1 ? `👥 ${synced} 人即時同步中` : '只有你在用，邀請朋友一起記'}</span>
+      <button class="btn sm invite-btn" data-act="openInvite" data-id="${ledger.id}">${icon('userPlus', 16)} 邀請朋友</button></div>
     <div class="tabs" role="tablist">${tabs.map(
       (t) => html`<button role="tab" class="${current === t.key ? 'on' : ''}" data-act="go" data-route="ledger" data-id="${ledger.id}" data-tab="${t.key}">${t.label}</button>`,
     )}</div>
@@ -263,23 +295,113 @@ ACT.openLedgerMenu = (d) => openSheet({ type: 'ledgerMenu', id: d.id });
 SHEETS.ledgerMenu = () => {
   const l = Q.ledger(UI.sheet.id);
   if (!l) return '';
+  const owner = !l.ownerUid || l.ownerUid === Q.myUid();
+  const alone = (l.memberUids || []).length <= 1;
   return viewSheet({
     title: l.name,
     body: html`<div class="stack">
-      <button class="btn primary block" data-act="shareLedger">${icon('share', 20)} 分享給朋友（LINE）</button>
-      <button class="btn block" data-act="openLedgerForm" data-id="${l.id}">${icon('pencil', 20)} 編輯帳本設定</button>
-      <button class="btn block" data-act="lm_duplicate">${icon('copy', 20)} 複製帳本（只複製成員與設定）</button>
+      <button class="btn primary block" data-act="openInvite" data-id="${l.id}">${icon('userPlus', 20)} 邀請朋友加入</button>
+      <button class="btn block" data-act="openLedgerForm" data-id="${l.id}">${icon('pencil', 20)} 編輯群組（名稱、成員、公基金）</button>
+      <button class="btn block" data-act="lm_duplicate">${icon('copy', 20)} 複製群組（只複製成員與設定）</button>
       <button class="btn block" data-act="lm_csv">${icon('file', 20)} 匯出 CSV</button>
-      <button class="btn block" data-act="lm_archive">${icon(l.archived ? 'undo' : 'archive', 20)} ${l.archived ? '恢復帳本' : '封存帳本'}</button>
-      <button class="btn block rose" data-act="lm_delete">${icon('trash', 20)} 刪除帳本</button>
+      <button class="btn block" data-act="lm_archive">${icon(l.archived ? 'undo' : 'archive', 20)} ${l.archived ? '取消封存' : '封存（只從我的列表收起來）'}</button>
+      ${alone ? '' : html`<button class="btn block rose" data-act="lm_leave">${icon('arrowRight', 20)} 退出群組</button>`}
+      ${owner ? html`<button class="btn block rose" data-act="lm_delete">${icon('trash', 20)} 刪除群組${alone ? '' : '（所有人都會看不到）'}</button>` : ''}
     </div>`,
   });
 };
 ACT.lm_duplicate = () => {
   const nid = A.duplicateLedger(UI.sheet.id);
   closeSheet();
-  toast('已複製帳本');
+  toast('已複製群組');
   go({ name: 'ledger', id: nid, tab: 'list' });
+};
+ACT.lm_leave = () => {
+  const l = Q.ledger(UI.sheet.id);
+  if (!confirm(`確定退出「${l.name}」？\n群組和帳目會留給其他成員，你之後要再被邀請才能加入。`)) return SKIP;
+  closeSheet();
+  go({ name: 'ledgers' });
+  leaveGroup(l.id)
+    .then(() => toast(`已退出「${l.name}」`))
+    .catch((e) => syncError(e, 'leave'));
+};
+
+/* ---------------- 邀請朋友 ---------------- */
+
+ACT.openInvite = (d) => openSheet({ type: 'invite', id: d.id || UI.route.id, email: '' });
+SHEETS.invite = () => {
+  const s = UI.sheet;
+  const l = Q.ledger(s.id);
+  if (!l) return '';
+  const ready = !!l.inviteCode;
+  const people = l.memberIds.map(Q.member).filter(Boolean);
+  return viewSheet({
+    title: `邀請朋友加入「${l.name}」`,
+    body: html`<div class="stack loose">
+      <p class="small">朋友用 Google 帳號登入、加入群組後，大家記的帳會<b>即時同步</b>到每個人的手機，不用再互傳。</p>
+      ${
+        ready
+          ? html`<div class="stack">
+              <button class="btn block lg" style="background:#06C755;color:#fff" data-act="iv_line">${icon('share', 20)} 用 LINE 傳邀請</button>
+              <div class="row"><button class="btn grow" data-act="iv_copy">${icon('copy', 18)} 複製邀請訊息</button>
+                ${navigator.share ? html`<button class="btn grow" data-act="iv_native">${icon('upload', 18)} 其他 App</button>` : ''}</div>
+              <details class="share-preview"><summary class="small muted">預覽邀請訊息</summary><pre>${inviteText(l)}</pre></details>
+            </div>`
+          : html`<div class="notice info small">群組正在上傳到雲端，稍等一下就能邀請…</div>`
+      }
+      <div class="stack tight">
+        <h3>或用 Gmail 邀請</h3>
+        <p class="tiny muted">對方用這個 Gmail 登入後，會在「群組」頁看到邀請。</p>
+        <div class="row"><input class="input sm grow" type="email" inputmode="email" data-fid="iv-email" data-input="iv_email" data-enter="iv_addEmail" value="${s.email}" placeholder="friend@gmail.com">
+          <button class="btn sm" data-act="iv_addEmail">${icon('plus', 16)} 邀請</button></div>
+        ${(l.invitedEmails || []).map(
+          (e) => html`<div class="row small"><span class="grow">✉️ ${e}<span class="tiny muted">（等待加入）</span></span>
+            <button class="icon-btn plain" aria-label="取消邀請 ${e}" data-act="iv_cancelEmail" data-v="${e}">${icon('x', 16)}</button></div>`,
+        )}
+      </div>
+      <div class="stack tight">
+        <h3>成員狀態</h3>
+        <div class="card flat list" style="padding:4px 10px">${people.map(
+          (m) => html`<div class="list-item">${avatar(m, 30)}<span class="grow b">${m.name}${m.uid === Q.myUid() ? '（我）' : ''}</span>
+            <span class="tiny ${m.uid ? 'pos b' : 'muted'}">${m.uid ? '✓ 已加入' : '還沒加入'}</span></div>`,
+        )}</div>
+        <p class="tiny muted">「還沒加入」的人也可以照常記帳；他加入時選「我是○○」，就會接手這個名字的帳。</p>
+      </div>
+    </div>`,
+  });
+};
+ACT.iv_line = () => {
+  window.open('https://line.me/R/msg/text/?' + encodeURIComponent(inviteText(Q.ledger(UI.sheet.id))), '_blank', 'noopener');
+  return SKIP;
+};
+ACT.iv_copy = () => {
+  const text = inviteText(Q.ledger(UI.sheet.id));
+  const fallback = () => prompt('請手動複製以下文字', text);
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => toast('已複製邀請訊息，貼到 LINE 給朋友吧'), fallback);
+  else fallback();
+  return SKIP;
+};
+ACT.iv_native = () => {
+  navigator.share({ text: inviteText(Q.ledger(UI.sheet.id)) }).catch(() => {});
+  return SKIP;
+};
+ACT.iv_email = (v) => {
+  UI.sheet.email = v;
+  return SKIP;
+};
+ACT.iv_addEmail = () => {
+  const s = UI.sheet;
+  const email = (s.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('請輸入正確的 email');
+  if (CLOUD.user && email === CLOUD.user.email) return toast('這是你自己的 email 喔');
+  s.email = '';
+  sendGroupInviteEmail(s.id, email)
+    .then(() => toast(`已邀請 ${email}`))
+    .catch((e) => syncError(e, 'invite'));
+};
+ACT.iv_cancelEmail = (d) => {
+  cancelGroupInviteEmail(UI.sheet.id, d.v).catch((e) => syncError(e, 'invite'));
+  return SKIP;
 };
 ACT.lm_csv = () => {
   const l = Q.ledger(UI.sheet.id);
@@ -290,14 +412,17 @@ ACT.lm_archive = () => {
   const l = Q.ledger(UI.sheet.id);
   A.updateLedger(l.id, { archived: !l.archived });
   closeSheet();
-  toast(l.archived ? '已恢復帳本' : '已封存帳本');
+  toast(l.archived ? '已取消封存' : '已封存（其他成員不受影響）');
 };
 ACT.lm_delete = () => {
   const l = Q.ledger(UI.sheet.id);
-  if (!confirm(`確定永久刪除「${l.name}」與其中所有帳目？此動作無法復原。`)) return SKIP;
-  A.deleteLedger(l.id);
+  const others = (l.memberUids || []).length - 1;
+  if (!confirm(`確定永久刪除「${l.name}」與其中所有帳目？${others > 0 ? `\n其他 ${others} 位成員也會看不到。` : ''}此動作無法復原。`)) return SKIP;
   closeSheet();
   go({ name: 'ledgers' });
+  deleteGroup(l.id)
+    .then(() => toast(`已刪除「${l.name}」`))
+    .catch((e) => syncError(e, 'delete'));
 };
 
 /* ---------------- 明細 ---------------- */
@@ -335,7 +460,7 @@ function viewExpenseList(ledger) {
   const f = UI.filters || (UI.filters = { ...EMPTY_FILTERS });
   const all = Q.ledgerExpenses(ledger.id);
   const list = filterExpenses(all, f);
-  const me = Q.me();
+  const me = Q.me(ledger);
   const total = all.reduce((s, e) => s + e.amount, 0);
   const filtered = JSON.stringify(f) !== JSON.stringify(EMPTY_FILTERS);
   const myTotal = me ? all.reduce((s, e) => s + ((e.shares.find((x) => x.memberId === me) || {}).amount || 0), 0) : 0;
@@ -577,7 +702,7 @@ ACT.col_save = () => {
 function viewSettleTab(ledger) {
   const b = computeBalances(ledger, D.expenses, D.settlements);
   const transfers = minimalTransfers(b.nodes);
-  const me = Q.me();
+  const me = Q.me(ledger);
   const history = D.settlements.filter((s) => s.ledgerId === ledger.id).sort((a, x) => x.date.localeCompare(a.date));
   const p = (n) => money(n, { prefix: false });
   return html`<div class="stack loose">
@@ -702,13 +827,16 @@ ACT.ms_save = () => {
 /* =============================== 統計圖表（自繪 SVG） =============================== */
 
 function categoryData(expenses, valueOf) {
-  const cats = Q.categories();
+  // 依分類「名稱」加總：群組裡別人的「餐飲」和我的「餐飲」算同一類
   const sums = new Map();
-  for (const e of expenses) sums.set(e.categoryId, (sums.get(e.categoryId) || 0) + valueOf(e));
-  const known = cats.map((c, i) => ({ name: `${c.emoji} ${c.name}`, value: sums.get(c.id) || 0, color: c.color || CHART_COLORS[i % CHART_COLORS.length] }));
-  const other = [...sums.entries()].filter(([id]) => !cats.some((c) => c.id === id)).reduce((s, [, v]) => s + v, 0);
-  if (other) known.push({ name: '❔ 未分類', value: other, color: '#7A7472' });
-  return known.filter((d) => d.value > 0).sort((a, b) => b.value - a.value);
+  let i = 0;
+  for (const e of expenses) {
+    const c = Q.category(e.categoryId);
+    const key = c ? `${c.emoji} ${c.name}` : '❔ 未分類';
+    if (!sums.has(key)) sums.set(key, { name: key, value: 0, color: c ? c.color || CHART_COLORS[i++ % CHART_COLORS.length] : '#7A7472' });
+    sums.get(key).value += valueOf(e);
+  }
+  return [...sums.values()].filter((d) => d.value > 0).sort((a, b) => b.value - a.value);
 }
 
 function donutChart(data) {
@@ -797,74 +925,32 @@ function viewLedgerStats(ledger) {
   </div>`;
 }
 
-/* ---------------- 全域統計 ---------------- */
-
-function viewGlobalStats() {
-  const me = Q.me();
-  const head = html`<div class="page-head"><h1>統計</h1></div>`;
-  if (!me) return html`${head}${emptyState('請先到「成員」頁點 ☆ 指定哪位是「我」，才能看個人花費統計。', html`<button class="btn primary" data-act="go" data-route="members">去設定</button>`, 'notebook')}`;
-  const month = UI.statsMonth;
-  const mine = D.expenses.filter((e) => e.date.startsWith(month) && e.shares.some((s) => s.memberId === me));
-  const myShare = (e) => (e.shares.find((s) => s.memberId === me) || {}).amount || 0;
-  const total = mine.reduce((s, e) => s + myShare(e), 0);
-  const byLedger = D.ledgers
-    .map((l) => ({ l, amount: mine.filter((e) => e.ledgerId === l.id).reduce((s, e) => s + myShare(e), 0) }))
-    .filter((x) => x.amount > 0)
-    .sort((a, b) => b.amount - a.amount);
-  const [y, m] = month.split('-').map(Number);
-  return html`${head}<div class="stack loose">
-    <div class="card row between">
-      <button class="icon-btn" aria-label="上個月" data-act="statsMonth" data-n="-1">${icon('left', 20)}</button>
-      <input type="month" class="input sm" style="width:170px;text-align:center;font-weight:800" data-change="statsMonthPick" value="${month}" aria-label="月份">
-      <button class="icon-btn" aria-label="下個月" data-act="statsMonth" data-n="1">${icon('right', 20)}</button>
-    </div>
-    <div class="card tint">
-      <div class="tiny muted b">${Q.name(me)} 在 ${y} 年 ${m} 月的個人花費（所有帳本）</div>
-      ${moneyEl(total, { cls: 'big-number' })}
-      <div class="small muted">共 ${mine.length} 筆有分攤</div>
-    </div>
-    ${
-      mine.length === 0
-        ? emptyState('這個月沒有你的花費紀錄')
-        : html`<div class="card"><h3 class="mb">依分類</h3>${donutChart(categoryData(mine, myShare))}</div>
-          <div class="card"><h3 class="mb">依帳本</h3><div class="list">${byLedger.map(
-            (x) => html`<div class="list-item" style="cursor:pointer" data-act="go" data-route="ledger" data-id="${x.l.id}" data-tab="stats">
-              <span>${x.l.type === 'trip' ? '✈️' : '🏠'}</span><span class="grow b">${x.l.name}</span><span class="num">${money(x.amount)}</span></div>`,
-          )}</div></div>`
-    }
-  </div>`;
-}
-ACT.statsMonth = (d) => {
-  const [y, m] = UI.statsMonth.split('-').map(Number);
-  const dt = new Date(y, m - 1 + Number(d.n), 1);
-  UI.statsMonth = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}`;
-};
-ACT.statsMonthPick = (v) => v && (UI.statsMonth = v);
-
 /* =============================== 成員 =============================== */
 
 function viewMembersPage() {
   const me = Q.me();
-  const active = D.members.filter((m) => !m.archived);
-  const archived = D.members.filter((m) => m.archived);
+  const visible = Q.visibleMembers();
+  const active = visible.filter((m) => !m.archived);
+  const archived = visible.filter((m) => m.archived);
   return html`
-    <div class="page-head"><h1>成員</h1></div>
+    <div class="page-head">
+      <button class="icon-btn" aria-label="返回群組" data-act="go" data-route="ledgers">${icon('back', 20)}</button>
+      <h1>成員名單</h1>
+    </div>
     <div class="card stack">
-      <p class="small muted">成員存在全域名單，所有帳本共用，新增一次之後就會一直記得。</p>
+      <p class="small muted">常一起分帳的人存在這裡，建立群組時一點就能加入。朋友不用有帳號也可以先加。</p>
       <div class="row">
         <input class="input grow" data-fid="mp-name" data-input="mp_name" data-enter="mp_add" maxlength="20" placeholder="輸入名字，例如：小明" value="${UI.newMemberName || ''}">
         <button class="btn primary" data-act="mp_add">${icon('userPlus', 20)} 新增</button>
       </div>
-      ${!me && active.length ? html`<div class="notice">還沒指定哪位是「我」，請點成員旁的 ☆ 設定。</div>` : ''}
     </div>
     <div class="section-title"><h2>名單（${active.length}）</h2></div>
     ${
       active.length === 0
-        ? emptyState('還沒有成員，先把自己和朋友加進來吧！', '', 'notebook')
+        ? emptyState('還沒有成員，先把常一起分帳的朋友加進來吧！', '', 'notebook')
         : html`<div class="card list">${active.map(
             (m) => html`<div class="list-item">${avatar(m, 40)}
-              <div class="grow b">${m.name} ${m.id === me ? html`<span class="chip text tiny" style="min-height:0;padding:0 8px">我</span>` : ''}</div>
-              <button class="icon-btn plain ${m.id === me ? 'star-on' : ''}" title="設為「我」" aria-label="把 ${m.name} 設為我" data-act="mp_setMe" data-id="${m.id}">${icon('star', 22)}</button>
+              <div class="grow b">${m.name} ${m.id === me ? html`<span class="chip text tiny" style="min-height:0;padding:0 8px">我</span>` : m.uid ? html`<span class="tiny pos">✓ 已用 Google 加入</span>` : ''}</div>
               <button class="icon-btn" aria-label="編輯 ${m.name}" data-act="mp_edit" data-id="${m.id}">${icon('pencil', 20)}</button>
             </div>`,
           )}</div>`
@@ -902,7 +988,7 @@ ACT.mp_name = (v) => {
 ACT.mp_add = () => {
   const n = (UI.newMemberName || '').trim();
   if (!n) return SKIP;
-  if (D.members.some((m) => m.name === n && !m.archived)) return toast(`已經有「${n}」了`);
+  if (Q.visibleMembers().some((m) => m.name === n && !m.archived)) return toast(`已經有「${n}」了`);
   A.addMember(n);
   UI.newMemberName = '';
 };
@@ -928,11 +1014,16 @@ SHEETS.memberEdit = () => {
       <div class="field"><span>頭像 emoji（不選就顯示名字第一個字）</span><div class="chips">${MEMBER_EMOJIS.map(
         (e) => html`<button type="button" class="chip text ${(d.emoji || '') === e ? 'on' : ''}" data-act="me_emoji" data-v="${e}">${e || '字'}</button>`,
       )}</div></div>
-      <div class="row wrap">
-        <button class="btn" data-act="me_archive">${icon('archive', 18)} 封存</button>
-        ${used ? '' : html`<button class="btn rose" data-act="me_delete">${icon('trash', 18)} 刪除</button>`}
-      </div>
-      ${used ? html`<p class="small muted">這位成員已有帳目紀錄，只能封存不能刪除。</p>` : ''}
+      ${
+        s.id === D.settings.meId
+          ? html`<p class="small muted">這是你自己（綁定你的 Google 帳號），改名字後群組裡的朋友也會看到新名字。</p>`
+          : html`<div class="row wrap">
+              <button class="btn" data-act="me_archive">${icon('archive', 18)} 封存</button>
+              ${used ? '' : html`<button class="btn rose" data-act="me_delete">${icon('trash', 18)} 刪除</button>`}
+            </div>
+            ${used ? html`<p class="small muted">這位成員已有帳目紀錄，只能封存不能刪除。</p>` : ''}
+            ${d.uid ? html`<p class="small muted">這位朋友已經用 Google 帳號加入群組，名字和頭像改了大家都會看到。</p>` : ''}`
+      }
     </div>`,
     footer: html`<button class="btn primary block lg" data-act="me_save">儲存</button>`,
   });
@@ -968,7 +1059,7 @@ ACT.openPreset = (d) => {
 };
 SHEETS.preset = () => {
   const s = UI.sheet;
-  const list = D.members.filter((m) => !m.archived || s.draft.memberIds.includes(m.id));
+  const list = Q.visibleMembers().filter((m) => !m.archived || s.draft.memberIds.includes(m.id));
   return viewSheet({
     title: s.id ? '編輯組合' : '新增組合',
     body: html`<div class="stack loose">
