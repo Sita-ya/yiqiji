@@ -42,6 +42,19 @@ function viewSettingsPage() {
     </div>
 
     ${section(
+      '🌗 外觀',
+      '「跟隨系統」會依手機的淺色／深色設定自動切換。這個設定只存在這台裝置。',
+      '',
+      html`<div class="segment theme-seg" role="radiogroup" aria-label="外觀">
+        ${[
+          ['auto', '📱 跟隨系統'],
+          ['light', '☀️ 淺色'],
+          ['dark', '🌙 深色'],
+        ].map(([v, label]) => html`<button class="${themePref() === v ? 'on' : ''}" role="radio" aria-checked="${themePref() === v ? 'true' : 'false'}" data-act="setTheme" data-v="${v}">${label}</button>`)}
+      </div>`,
+    )}
+
+    ${section(
       '💳 我的帳戶',
       '現金、銀行、信用卡分開記，各自看餘額。',
       html`<button class="btn sm" data-act="openAccount">${icon('plus', 16)} 新增</button>`,
@@ -391,7 +404,7 @@ SHEETS.category = () => {
       )}</div></div>
       ${
         s.id && others.length
-          ? html`<div class="card flat stack" style="background:#fbefe6"><b>刪除分類</b>
+          ? html`<div class="card flat stack" style="background:var(--warn-bg)"><b>刪除分類</b>
               <p class="small">這個分類有 ${used} 筆帳目，刪除前請選擇要移到哪個分類：</p>
               <div class="row"><select class="input sm grow" data-change="ct_moveTo"><option value="">選擇分類</option>${others.map((c) => html`<option value="${c.id}" ${c.id === s.moveTo ? 'selected' : ''}>${c.emoji} ${c.name}</option>`)}</select>
                 <button class="btn sm rose" data-act="ct_delete" ${s.moveTo ? '' : 'disabled'}>${icon('trash', 16)} 刪除</button></div></div>`

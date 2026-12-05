@@ -580,7 +580,7 @@ function viewFundTab(ledger) {
   const contribs = [...fund.contributions].sort((a, b) => b.date.localeCompare(a.date));
 
   return html`<div class="stack loose">
-    <div class="card" style="background:#f6eee3">
+    <div class="card" style="background:var(--tea-bg)">
       <div class="row between wrap">
         <div><div class="tiny muted b">目前餘額（保管人手上應有的現金）</div>${moneyEl(st.balance, { cls: 'big-number ' + (st.balance < 0 ? 'neg' : '') })}</div>
         <div class="row small" style="gap:6px">${avatar(custodian, 28)}<span>保管人：${custodian ? custodian.name : '未指定'}</span></div>
@@ -869,12 +869,12 @@ function donutChart(data) {
     angle += sweep;
     const large = a1 - a0 > Math.PI ? 1 : 0;
     const path = `M${pt(R, a0)} A${R} ${R} 0 ${large} 1 ${pt(R, a1)} L${pt(r, a1)} A${r} ${r} 0 ${large} 0 ${pt(r, a0)}Z`;
-    return `<path d="${path}" fill="${esc(d.color)}" stroke="#3E3A39" stroke-width="3" stroke-linejoin="round"><title>${esc(d.name)} ${money(d.value)}</title></path>`;
+    return `<path d="${path}" fill="${esc(d.color)}" style="stroke:var(--ink)" stroke-width="3" stroke-linejoin="round"><title>${esc(d.name)} ${money(d.value)}</title></path>`;
   });
   return html`<div class="stack">
     <div class="donut-wrap"><svg viewBox="0 0 220 220" width="220" height="220" role="img" aria-label="分類占比圓餅圖">${raw(slices.join(''))}
-      <text x="110" y="104" text-anchor="middle" font-size="12" font-weight="700" fill="#7A7472">合計</text>
-      <text x="110" y="126" text-anchor="middle" font-size="17" font-weight="900" fill="#3E3A39">${money(total)}</text></svg></div>
+      <text x="110" y="104" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--ink-2)">合計</text>
+      <text x="110" y="126" text-anchor="middle" font-size="17" font-weight="900" style="fill:var(--ink)">${money(total)}</text></svg></div>
     <div class="stack tight">${data.map(
       (d) => html`<div class="row small"><span class="legend"><span class="dot" style="background:${d.color}"></span></span>
         <span class="grow b">${d.name}</span><span class="muted num">${total ? Math.round((d.value / total) * 100) : 0}%</span>
@@ -901,15 +901,15 @@ function dailyBarChart(days) {
   const bw = Math.min(36, slot * 0.7);
   const y = (v) => T + (H - T - B) * (1 - v / max);
   const fmt = (v) => (v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : v);
-  const grid = [0, 0.5, 1].map((f) => `<line x1="${L}" x2="${W - 4}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="#e9e2d8" stroke-width="1.5"/><text x="${L - 5}" y="${y(max * f) + 4}" text-anchor="end">${fmt(max * f)}</text>`);
+  const grid = [0, 0.5, 1].map((f) => `<line x1="${L}" x2="${W - 4}" y1="${y(max * f)}" y2="${y(max * f)}" style="stroke:var(--grid-line)" stroke-width="1.5"/><text x="${L - 5}" y="${y(max * f) + 4}" text-anchor="end">${fmt(max * f)}</text>`);
   const step = Math.ceil(days.length / 6);
   const bars = days.map((d, i) => {
     const cx = L + slot * (i + 0.5);
     const h = H - B - y(d.amount);
     const label = i % step === 0 || i === days.length - 1 ? `<text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle">${d.label}</text>` : '';
-    return `${d.amount > 0 ? `<rect x="${(cx - bw / 2).toFixed(1)}" y="${y(d.amount).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" rx="3" fill="#8FB3C7" stroke="#3E3A39" stroke-width="2"><title>${d.label} ${money(d.amount)}</title></rect>` : ''}${label}`;
+    return `${d.amount > 0 ? `<rect x="${(cx - bw / 2).toFixed(1)}" y="${y(d.amount).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" rx="3" style="fill:var(--primary);stroke:var(--ink)" stroke-width="2"><title>${d.label} ${money(d.amount)}</title></rect>` : ''}${label}`;
   });
-  return raw(`<svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="每日支出長條圖">${grid.join('')}<line x1="${L}" x2="${W - 4}" y1="${H - B}" y2="${H - B}" stroke="#3E3A39" stroke-width="2.5"/>${bars.join('')}</svg>`);
+  return raw(`<svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="每日支出長條圖">${grid.join('')}<line x1="${L}" x2="${W - 4}" y1="${H - B}" y2="${H - B}" style="stroke:var(--ink)" stroke-width="2.5"/>${bars.join('')}</svg>`);
 }
 
 function viewLedgerStats(ledger) {

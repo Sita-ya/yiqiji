@@ -12,13 +12,29 @@
 
   --green-ink: #5d7a57;
   --rose-ink: #a4625b;
+  --shadow-c: var(--ink);
+  --tea-bg: #f3ebe0;
+  --focus-bg: #f6fafc;
+  --warn-bg: #fbefe6;
+  --ok-bg: #e6efe4;
+  --overlay: rgba(62, 58, 57, 0.35);
+  --dash: rgba(62, 58, 57, 0.25);
+  --grid-line: #e9e2d8;
+  --avatar-ink: #3e3a39;
+  --art-shadow: #d3e3eb;
+  --art-rose: #d4a5a0;
+  --art-tea: #d9c4a8;
+  --art-paper: #fffcf6;
+  --art-blue: #8fb3c7;
+  --art-eye: #3e3a39;
+  --art-line: #3e3a39;
 
   --line: 3px solid var(--ink);
   --line-thin: 2px solid var(--ink);
   --radius: 18px;
   --radius-sm: 12px;
-  --shadow: 4px 4px 0 var(--ink);
-  --shadow-sm: 2px 2px 0 var(--ink);
+  --shadow: 4px 4px 0 var(--shadow-c);
+  --shadow-sm: 2px 2px 0 var(--shadow-c);
   --dur: 180ms;
 
   --font-title: 'jf open 粉圓', 'jf-openhuninn', 'Zen Maru Gothic', 'Noto Sans TC', sans-serif;
@@ -170,7 +186,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .card.flat { box-shadow: none; }
 .card.tint { background: var(--primary-light); }
-.card.tea { background: #f3ebe0; }
+.card.tea { background: var(--tea-bg); }
 .card.clickable { cursor: pointer; transition: transform var(--dur), box-shadow var(--dur); }
 .card.clickable:active { transform: translate(4px, 4px); box-shadow: 0 0 0 var(--ink); }
 .section-title {
@@ -254,7 +270,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   outline: none;
   transition: background var(--dur);
 }
-.input:focus { background: #f6fafc; box-shadow: 0 0 0 3px var(--primary-light); }
+.input:focus { background: var(--focus-bg); box-shadow: 0 0 0 3px var(--primary-light); }
 .input.sm { min-height: 36px; border-width: 2px; border-radius: 10px; padding: 4px 8px; }
 /* iPhone Safari 的日期框有固定最小寬度，會把畫面撐寬；改成跟著版面縮放 */
 input[type='date'].input { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; display: block; }
@@ -356,7 +372,7 @@ textarea.input { min-height: 80px; resize: vertical; }
 /* ---------- 抽屜 ---------- */
 .sheet-backdrop {
   position: fixed; inset: 0; z-index: 50;
-  background: rgba(62, 58, 57, 0.35);
+  background: var(--overlay);
   animation: fade-in var(--dur) ease-out;
 }
 .sheet {
@@ -389,7 +405,7 @@ textarea.input { min-height: 80px; resize: vertical; }
     transform: translate(-50%, 50%);
     border-radius: 24px;
     border-bottom: var(--line);
-    box-shadow: 8px 8px 0 var(--ink);
+    box-shadow: 8px 8px 0 var(--shadow-c);
     animation: pop-in 200ms ease-out;
   }
   .sheet-grip { display: none; }
@@ -431,7 +447,7 @@ textarea.input { min-height: 80px; resize: vertical; }
 .list-item {
   display: flex; align-items: center; gap: 12px;
   padding: 12px 4px;
-  border-bottom: 2px dashed rgba(62, 58, 57, 0.25);
+  border-bottom: 2px dashed var(--dash);
 }
 .list-item:last-child { border-bottom: none; }
 .date-group { margin-top: 18px; }
@@ -496,12 +512,12 @@ textarea.input { min-height: 80px; resize: vertical; }
   border: var(--line-thin);
   border-radius: 14px;
   padding: 10px 12px;
-  background: #fbefe6;
+  background: var(--warn-bg);
   font-weight: 600;
   font-size: 0.92rem;
 }
 .notice.info { background: var(--primary-light); }
-.notice.ok { background: #e6efe4; }
+.notice.ok { background: var(--ok-bg); }
 
 .toast-wrap {
   position: fixed; left: 0; right: 0;
@@ -559,7 +575,7 @@ textarea.input { min-height: 80px; resize: vertical; }
 @keyframes expand { from { opacity: 0; transform: translateY(-4px); } }
 
 table.tbl { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
-table.tbl th, table.tbl td { padding: 8px 6px; text-align: right; border-bottom: 2px dashed rgba(62, 58, 57, 0.2); }
+table.tbl th, table.tbl td { padding: 8px 6px; text-align: right; border-bottom: 2px dashed var(--dash); }
 table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
 table.tbl th { font-size: 0.8rem; color: var(--ink-2); }
 
@@ -602,7 +618,7 @@ label.chip input { width: 18px; height: 18px; accent-color: var(--ink); }
 .numpad button .ic { margin: 0 auto; }
 .icon-btn .ic, .fab .ic { margin: 0 auto; }
 .swipe .list-item { border-bottom: none; }
-.swipe + .swipe { border-top: 2px dashed rgba(62, 58, 57, 0.25); border-radius: 0; }
+.swipe + .swipe { border-top: 2px dashed var(--dash); border-radius: 0; }
 /* 重繪時已在畫面上的抽屜／提示不重播動畫 */
 .settled { animation: none !important; }
 
@@ -617,7 +633,7 @@ label.chip input { width: 18px; height: 18px; accent-color: var(--ink); }
   font: inherit; font-size: 1.05rem; font-weight: 800; color: var(--ink);
   text-align: left; cursor: pointer;
 }
-.help-item.open .help-head { border-bottom: 2px dashed rgba(62, 58, 57, 0.25); }
+.help-item.open .help-head { border-bottom: 2px dashed var(--dash); }
 .help-body { padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 12px; line-height: 1.75; }
 .help-body ul, .help-body ol { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 8px; }
 .help-body p { margin: 0; }
@@ -638,7 +654,7 @@ label.chip input { width: 18px; height: 18px; accent-color: var(--ink); }
   position: fixed; z-index: 1002;
   background: var(--paper, #FFFCF6); color: var(--ink);
   border: 3px solid var(--ink); border-radius: 18px;
-  box-shadow: 5px 5px 0 var(--ink);
+  box-shadow: 5px 5px 0 var(--shadow-c);
   padding: 14px 16px 12px;
 }
 #coach .coach-bubble.fresh { animation: coach-pop 220ms ease-out; }
@@ -735,3 +751,58 @@ label.chip input { width: 18px; height: 18px; accent-color: var(--ink); }
 }
 .accounts-strip { scrollbar-width: none; }
 .accounts-strip::-webkit-scrollbar { display: none; }
+
+/* ===================== 深色模式（設定 → 外觀） =====================
+ * 保留原本的粉彩色系（色相、飽和度不變），只把最亮的顏色亮度略降，
+ * 粉彩色塊上的字改用深色，像淺色模式一樣可愛又不刺眼 */
+:root[data-theme='dark'] {
+  --paper: #1d1a19;
+  --white: #282422;
+  --ink: #e2dad0;
+  --ink-2: #a39b94;
+  --primary: #7fa3b8;
+  --primary-light: #324650;
+  --green: #98b293;
+  --rose: #c69a95;
+  --tea: #c9b597;
+  --warn: #d0916a;
+  --green-ink: #a8c9a1;
+  --rose-ink: #e0a9a2;
+  --shadow-c: #0c0b0a;
+  --tea-bg: #332c25;
+  --focus-bg: #2c3236;
+  --warn-bg: #3a2b23;
+  --ok-bg: #263027;
+  --overlay: rgba(0, 0, 0, 0.6);
+  --dash: rgba(226, 218, 208, 0.16);
+  --grid-line: #36312e;
+  --line: 3px solid #6f6862;
+  --line-thin: 2px solid #6f6862;
+  --on-pastel: #2b2725;
+  --art-shadow: #324650;
+  --art-rose: #c99a95;
+  --art-tea: #c9b597;
+  --art-paper: #ddd5c8;
+  --art-blue: #7fa3b8;
+  --art-eye: #2b2725;
+  --art-line: #2b2725;
+  color-scheme: dark;
+}
+:root[data-theme='dark'] body::before { opacity: 0.015; }
+/* 粉彩色塊上的字、圖示用深色 */
+:root[data-theme='dark'] :is(.btn.primary, .btn.green, .btn.rose, .btn.tea, .btn.warn, .segment button.on, .fab, .numpad button.ok, .date-group > .date-label, .nav-badge, .invite-card, .avatar) { color: var(--on-pastel); }
+:root[data-theme='dark'] .invite-card .muted { color: #5a524c; }
+/* 插圖：粉彩填色＋深色描邊，放在一塊柔和的底上，像貼紙一樣 */
+:root[data-theme='dark'] .empty > svg { background: #3b3531; border-radius: 28px; padding: 10px 8px 4px; box-sizing: content-box; }
+/* 成員、分類這些資料自帶的粉彩色：只略降亮度，不降飽和度 */
+:root[data-theme='dark'] :is(.avatar, .emoji-badge, .cat-btn .e, .legend .dot, .hbar, .color-pick, .donut-wrap svg, img[src='icon.svg']) { filter: brightness(0.9); }
+:root[data-theme='dark'] .cat-btn .e.add { filter: none; }
+:root[data-theme='dark'] [data-act='iv_line'] { filter: brightness(0.85); }
+:root[data-theme='dark'] :is(.donut-wrap, .chart-box) svg path { stroke: var(--white) !important; }
+:root[data-theme='dark'] .toast { background: #353029; color: var(--ink); border: 2px solid #6f6862; }
+:root[data-theme='dark'] .toast .btn { border-color: #8a827b; }
+:root[data-theme='dark'] .toast .toast-btn { color: var(--ink); }
+:root[data-theme='dark'] .tabs button.on { background: var(--primary); color: var(--on-pastel); }
+:root[data-theme='dark'] #coach .coach-ring { box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.6); }
+:root[data-theme='dark'] .google-btn { color: var(--ink); }
+.theme-seg button { font-size: 0.85rem; }

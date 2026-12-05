@@ -326,7 +326,7 @@ function itemsEditor(s, c, members) {
       <span class="b small">調整項（服務費、稅、運費、折扣）</span>
       ${f.adjustments.map((a) => {
         const out = b.adjustments.find((x) => x.id === a.id);
-        return html`<div class="card flat stack tight" style="padding:10px;background:#f3ebe0">
+        return html`<div class="card flat stack tight" style="padding:10px;background:var(--tea-bg)">
           <div class="row">
             <input class="input sm grow" data-fid="adj-l-${a.id}" data-input="ex_adjLabel" data-id="${a.id}" value="${a.label}" aria-label="調整項名稱">
             ${numInput({ fid: 'adj-v-' + a.id, act: 'ex_adjValue', value: a.value, cls: 'sm', decimal: true, style: 'width:80px', label: '數值', extra: `data-id="${a.id}"` })}

@@ -332,7 +332,7 @@ function icon(name, size, cls) {
 
 function avatar(member, size) {
   size = size || 34;
-  if (!member) return html`<span class="avatar" style="width:${size}px;height:${size}px;background:#eee;font-size:${size * 0.45}px">?</span>`;
+  if (!member) return html`<span class="avatar" style="width:${size}px;height:${size}px;background:var(--primary-light);font-size:${size * 0.45}px">?</span>`;
   const label = member.emoji || member.name.slice(0, 1);
   return html`<span class="avatar" title="${member.name}" style="width:${size}px;height:${size}px;background:${member.color};font-size:${size * (member.emoji ? 0.5 : 0.45)}px;${member.archived ? 'opacity:.6' : ''}">${label}</span>`;
 }
@@ -392,17 +392,17 @@ function emptyState(text, action, art) {
   return html`<div class="empty">${art === 'notebook' ? ART_NOTEBOOK : ART_PIGGY}<p class="muted" style="font-weight:700">${text}</p>${action || ''}</div>`;
 }
 
-const ART_PIGGY = raw(`<svg viewBox="0 0 160 120" fill="none" stroke="#3E3A39" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-<ellipse cx="80" cy="112" rx="52" ry="5" fill="#D3E3EB" stroke="none"/>
-<path d="M38 62c0-22 20-36 44-36 26 0 44 15 44 36 0 14-8 24-18 30v12h-14v-8c-6 1-14 1-22 0v8H58v-12c-6-3-12-8-15-14H32V62h6z" fill="#D4A5A0"/>
-<path d="M60 30l-6-14 16 8" fill="#D4A5A0"/><circle cx="104" cy="56" r="3" fill="#3E3A39"/>
+const ART_PIGGY = raw(`<svg viewBox="0 0 160 120" fill="none" style="stroke:var(--art-line)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<ellipse cx="80" cy="112" rx="52" ry="5" style="fill:var(--art-shadow)" stroke="none"/>
+<path d="M38 62c0-22 20-36 44-36 26 0 44 15 44 36 0 14-8 24-18 30v12h-14v-8c-6 1-14 1-22 0v8H58v-12c-6-3-12-8-15-14H32V62h6z" style="fill:var(--art-rose)"/>
+<path d="M60 30l-6-14 16 8" style="fill:var(--art-rose)"/><circle cx="104" cy="56" r="3" style="fill:var(--art-eye)"/>
 <path d="M126 64h8c4 0 6 3 6 6s-2 6-6 6h-6"/><path d="M70 34h22"/>
-<rect x="72" y="8" width="18" height="18" rx="9" fill="#D9C4A8"/><path d="M81 13v8"/></svg>`);
+<rect x="72" y="8" width="18" height="18" rx="9" style="fill:var(--art-tea)"/><path d="M81 13v8"/></svg>`);
 
-const ART_NOTEBOOK = raw(`<svg viewBox="0 0 160 120" fill="none" stroke="#3E3A39" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-<ellipse cx="80" cy="112" rx="52" ry="5" fill="#D3E3EB" stroke="none"/>
-<rect x="42" y="14" width="76" height="92" rx="10" fill="#FFFCF6"/><path d="M42 14h16v92H42" fill="#8FB3C7"/>
-<path d="M70 38h34M70 54h34M70 70h22"/><path d="M120 70l14-14 8 8-14 14-10 2z" fill="#D9C4A8"/></svg>`);
+const ART_NOTEBOOK = raw(`<svg viewBox="0 0 160 120" fill="none" style="stroke:var(--art-line)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<ellipse cx="80" cy="112" rx="52" ry="5" style="fill:var(--art-shadow)" stroke="none"/>
+<rect x="42" y="14" width="76" height="92" rx="10" style="fill:var(--art-paper)"/><path d="M42 14h16v92H42" style="fill:var(--art-blue)"/>
+<path d="M70 38h34M70 54h34M70 70h22"/><path d="M120 70l14-14 8 8-14 14-10 2z" style="fill:var(--art-tea)"/></svg>`);
 
 function sharePreview(shares) {
   if (!shares.length) return '';
@@ -421,3 +421,35 @@ function swipeRow(id, content, actions) {
     <div class="swipe-content" data-swipe="${id}" data-width="${width}" style="transform:translateX(${open ? -width : 0}px)">${content}</div>
   </div>`;
 }
+
+/* ---------- 深色模式：跟隨系統／淺色／深色，存在這台裝置 ---------- */
+const THEME_KEY = 'yiqiji:theme';
+function themePref() {
+  try {
+    return localStorage.getItem(THEME_KEY) || 'auto';
+  } catch (e) {
+    return 'auto';
+  }
+}
+function applyTheme() {
+  const p = themePref();
+  const dark = p === 'dark' || (p === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#1D1A19' : '#FFFCF6');
+}
+if (window.matchMedia) {
+  const mq = matchMedia('(prefers-color-scheme: dark)');
+  const onChange = () => themePref() === 'auto' && applyTheme();
+  if (mq.addEventListener) mq.addEventListener('change', onChange);
+  else if (mq.addListener) mq.addListener(onChange);
+}
+ACT.setTheme = (d) => {
+  try {
+    localStorage.setItem(THEME_KEY, d.v);
+  } catch (e) {
+    /* 無痕模式存不了，至少這次有效 */
+  }
+  applyTheme();
+};
+applyTheme();
