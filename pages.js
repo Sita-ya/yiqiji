@@ -136,9 +136,12 @@ SHEETS.ledgerForm = () => {
     </div>
     ${
       d.type === 'trip'
-        ? html`<div class="grid2">
-            <label class="field"><span>出發日</span><input class="input" type="date" data-change="lf_start" value="${d.startDate || ''}"></label>
-            <label class="field"><span>回程日</span><input class="input" type="date" data-change="lf_end" value="${d.endDate || ''}"></label>
+        ? html`<div class="field"><span>旅行日期${tripDays(d.startDate, d.endDate) ? html`<span class="muted small" style="font-weight:500">　共 ${tripDays(d.startDate, d.endDate)} 天</span>` : ''}</span>
+            <div class="date-range">
+              <label class="date-box"><span class="tiny muted">出發</span><input class="input" type="date" data-change="lf_start" value="${d.startDate || ''}" aria-label="出發日"></label>
+              <span class="date-arrow" aria-hidden="true">${icon('right', 20)}</span>
+              <label class="date-box"><span class="tiny muted">回程</span><input class="input" type="date" data-change="lf_end" value="${d.endDate || ''}" min="${d.startDate || ''}" aria-label="回程日"></label>
+            </div>
           </div>
           <div class="field"><span>外幣與匯率（1 外幣 ＝ ? 台幣）</span>
             ${d.foreignCurrencies.map(
@@ -206,8 +209,22 @@ ACT.lf_addNew = () => {
   if (!LF().memberIds.includes(id)) LF().memberIds.push(id);
   UI.sheet.newName = '';
 };
-ACT.lf_start = (v) => (LF().startDate = v || undefined);
-ACT.lf_end = (v) => (LF().endDate = v || undefined);
+ACT.lf_start = (v) => {
+  const d = LF();
+  d.startDate = v || undefined;
+  if (v && d.endDate && d.endDate < v) d.endDate = v; // 回程不能早於出發
+};
+ACT.lf_end = (v) => {
+  const d = LF();
+  d.endDate = v || undefined;
+  if (v && d.startDate && v < d.startDate) d.startDate = v;
+};
+/** 旅行天數（含頭尾），日期不完整時回傳 0 */
+function tripDays(a, b) {
+  if (!a || !b) return 0;
+  const n = Math.round((new Date(b) - new Date(a)) / 86400000) + 1;
+  return n > 0 && n < 1000 ? n : 0;
+}
 ACT.lf_curCode = (v, el) => {
   const c = LF().foreignCurrencies[Number(el.dataset.i)];
   c.code = v;

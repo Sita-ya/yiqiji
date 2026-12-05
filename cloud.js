@@ -482,19 +482,26 @@ function recvGroups(changes) {
   }
 }
 
+const INVITE_TOASTED = new Set(); // 每個邀請只提示一次
 function recvInvites(changes) {
   const map = new Map(CLOUD.invites.map((i) => [i.gid, i]));
   for (const c of changes) {
     if (c.type === 'removed') map.delete(c.id);
-    else {
+    else if ((c.data.memberUids || []).includes(CLOUD.user && CLOUD.user.uid)) {
+      // 已經是成員（例如用 LINE 連結加入過）：不是邀請，順手把自己的 Gmail 從邀請名單移掉
+      map.delete(c.id);
+      INVITE_TOASTED.add(c.id);
+      CLOUD.backend.update(`groups/${c.id}`, { invitedEmails: { __remove: [CLOUD.user.email] } }).catch(() => {});
+    } else {
       let name = '群組';
       try {
         name = JSON.parse(c.data.v).name;
       } catch (e) {
         /* 讀不到名稱 */
       }
-      const isNew = !map.has(c.id);
       map.set(c.id, { gid: c.id, name, memberCount: (c.data.memberUids || []).length });
+      const isNew = !INVITE_TOASTED.has(c.id);
+      INVITE_TOASTED.add(c.id);
       if (isNew && CLOUD.phase === 'ready') toast(`有人邀請你加入「${name}」，到「群組」查看`, { actionLabel: '查看', onAction: () => go({ name: 'ledgers' }), ms: 6000 });
     }
   }
