@@ -446,11 +446,25 @@ function recvGroup(gid, data) {
     members: mergeMembers(D.members, v.people || []),
   });
   if (!CLOUD.groupSubs.has(gid)) {
-    const B = CLOUD.backend;
-    CLOUD.groupSubs.set(gid, [
-      B.watchCol(`groups/${gid}/expenses`, (ch) => applyDocChanges('expenses', SYNC.exp, ch, (e) => `groups/${gid}/expenses/${e.id}`), (e) => syncError(e, 'expenses')),
-      B.watchCol(`groups/${gid}/settlements`, (ch) => applyDocChanges('settlements', SYNC.set, ch, (s) => `groups/${gid}/settlements/${s.id}`), (e) => syncError(e, 'settlements')),
-    ]);
+    const live = {};
+    CLOUD.groupSubs.set(gid, [() => live.expenses && live.expenses(), () => live.settlements && live.settlements()]);
+    const sub = (key, map, tries) => {
+      live[key] = CLOUD.backend.watchCol(
+        `groups/${gid}/${key}`,
+        (ch) => applyDocChanges(key, SYNC[key === 'expenses' ? 'exp' : 'set'], ch, (x) => `groups/${gid}/${key}/${x.id}`),
+        (e) => {
+          // 剛建立的群組：手機這邊已經有了，雲端可能還沒存好，這時讀帳目會被拒絕 → 稍後自動重試
+          const denied = e && (e.code === 'permission-denied' || /permission/i.test(e.message || ''));
+          if (denied && tries < 8 && CLOUD.groupSubs.has(gid) && D.ledgers.some((l) => l.id === gid)) {
+            setTimeout(() => CLOUD.groupSubs.has(gid) && sub(key, map, tries + 1), 700 * (tries + 1));
+            return;
+          }
+          syncError(e, key);
+        },
+      );
+    };
+    sub('expenses', SYNC.exp, 0);
+    sub('settlements', SYNC.set, 0);
   }
   if (CLOUD.pendingClaim === gid) {
     CLOUD.pendingClaim = null;
