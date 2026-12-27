@@ -806,3 +806,6 @@ label.chip input { width: 18px; height: 18px; accent-color: var(--ink); }
 :root[data-theme='dark'] #coach .coach-ring { box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.6); }
 :root[data-theme='dark'] .google-btn { color: var(--ink); }
 .theme-seg button { font-size: 0.85rem; }
+/* 個人明細表 */
+.stmt-stats > .stat { min-width: 0; }
+.stmt-stats .value { font-size: 1.05rem; overflow-wrap: anywhere; }

@@ -320,6 +320,7 @@ SHEETS.ledgerMenu = () => {
       <button class="btn primary block" data-act="openInvite" data-id="${l.id}">${icon('userPlus', 20)} 邀請朋友加入</button>
       <button class="btn block" data-act="openLedgerForm" data-id="${l.id}">${icon('pencil', 20)} 編輯群組（名稱、成員、公基金）</button>
       <button class="btn block" data-act="lm_duplicate">${icon('copy', 20)} 複製群組（只複製成員與設定）</button>
+      <button class="btn block" data-act="openStatement" data-id="${l.id}">🧾 個人明細表（可選期間）</button>
       <button class="btn block" data-act="lm_csv">${icon('file', 20)} 匯出 CSV</button>
       <button class="btn block" data-act="lm_archive">${icon(l.archived ? 'undo' : 'archive', 20)} ${l.archived ? '取消封存' : '封存（只從我的列表收起來）'}</button>
       ${alone ? '' : html`<button class="btn block rose" data-act="lm_leave">${icon('arrowRight', 20)} 退出群組</button>`}
@@ -927,6 +928,11 @@ function viewLedgerStats(ledger) {
   const max = Math.max(1, ...rows.map((r) => Math.max(r.paid, r.share)));
 
   return html`<div class="stack loose">
+    <div class="card row statement-entry" data-act="openStatement" data-id="${ledger.id}" style="cursor:pointer">
+      <span style="font-size:1.6rem">🧾</span>
+      <div class="grow"><b>個人明細表</b><div class="tiny muted">選一個人、拉一段期間，列出他每筆負擔多少，可複製到 LINE 或下載 CSV</div></div>
+      ${icon('right', 20)}
+    </div>
     <div class="card"><h3 class="mb">分類占比</h3>${donutChart(categoryData(exps, (e) => e.amount))}</div>
     <div class="card"><h3 class="mb">每日支出</h3>${dailyBarChart(days)}</div>
     <div class="card"><h3 class="mb">實際付出 vs 應負擔</h3>
@@ -941,6 +947,383 @@ function viewLedgerStats(ledger) {
     </div>
   </div>`;
 }
+
+/* =========================== 個人明細表 =========================== */
+
+/** 期間快選 → [起, 迄]（'' 代表不限） */
+function statementRange(preset, l) {
+  const t = todayStr();
+  const ym = t.slice(0, 7);
+  const monthEnd = (m) => `${m}-${String(daysInMonth(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1)).padStart(2, '0')}`;
+  if (preset === 'month') return [`${ym}-01`, monthEnd(ym)];
+  if (preset === 'lastMonth') {
+    const p = shiftMonth(ym, -1);
+    return [`${p}-01`, monthEnd(p)];
+  }
+  if (preset === 'week') return [addDays(t, -6), t];
+  if (preset === 'trip') return [l.startDate || '', l.endDate || ''];
+  return ['', ''];
+}
+
+function statementData(l, pid, from, to) {
+  const inRange = (d) => (!from || d >= from) && (!to || d <= to);
+  const rows = Q.ledgerExpenses(l.id)
+    .filter((e) => inRange(e.date))
+    .map((e) => {
+      const share = (e.shares.find((s) => s.memberId === pid) || {}).amount || 0;
+      const paid = e.paidBy.kind === 'members' ? e.paidBy.payers.filter((p) => p.memberId === pid).reduce((s, p) => s + p.amount, 0) : 0;
+      return { e, share, paid };
+    })
+    .filter((r) => r.share || r.paid)
+    .sort((a, b) => a.e.date.localeCompare(b.e.date) || (a.e.createdAt || '').localeCompare(b.e.createdAt || ''));
+  const label = (id) => (id === FUND_ID ? '公基金' : Q.name(id));
+  const others = [];
+  for (const s of D.settlements) {
+    if (s.ledgerId !== l.id || !inRange(s.date)) continue;
+    if (s.fromId === pid) others.push({ date: s.date, text: `還給 ${label(s.toId)}`, amount: s.amount });
+    else if (s.toId === pid) others.push({ date: s.date, text: `收到 ${label(s.fromId)} 還款`, amount: -s.amount });
+  }
+  for (const c of l.fund ? l.fund.contributions : []) if (c.memberId === pid && inRange(c.date || '')) others.push({ date: c.date, text: '繳交公基金', amount: c.amount });
+  others.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const share = rows.reduce((s, r) => s + r.share, 0);
+  const paid = rows.reduce((s, r) => s + r.paid, 0);
+  return { rows, others, share, paid };
+}
+
+function statementPeriodText(from, to) {
+  if (!from && !to) return '全部期間';
+  return `${from ? from.replace(/-/g, '/') : '最早'} ～ ${to ? to.replace(/-/g, '/') : '最新'}`;
+}
+
+ACT.openStatement = (d) => {
+  const l = Q.ledger((d && d.id) || UI.route.id);
+  if (!l) return;
+  const preset = l.type === 'trip' && l.startDate && l.endDate ? 'trip' : 'all';
+  const [from, to] = statementRange(preset, l);
+  const me = Q.me(l);
+  const people = computeBalances(l, D.expenses, D.settlements).members.map((m) => m.memberId);
+  openSheet({ type: 'statement', ledgerId: l.id, memberId: people.includes(me) ? me : people[0], preset, from, to });
+};
+
+SHEETS.statement = () => {
+  const s = UI.sheet;
+  const l = Q.ledger(s.ledgerId);
+  if (!l) return '';
+  const people = computeBalances(l, D.expenses, D.settlements).members.map((m) => m.memberId);
+  const pid = s.memberId;
+  const data = statementData(l, pid, s.from, s.to);
+  const diff = data.paid - data.share;
+  const presets = [
+    ['all', '全部'],
+    ...(l.type === 'trip' && (l.startDate || l.endDate) ? [['trip', '旅行期間']] : []),
+    ['month', '本月'],
+    ['lastMonth', '上個月'],
+    ['week', '近 7 天'],
+  ];
+  const body = html`<div class="stack loose">
+    <div class="field"><span>要看誰的明細</span>
+      <div class="chips">${people.map(
+        (id) => html`<button class="chip ${id === pid ? 'on' : ''}" data-act="stm_person" data-id="${id}">${avatar(Q.member(id), 26)} ${Q.name(id)}</button>`,
+      )}</div>
+    </div>
+    <div class="field"><span>期間</span>
+      <div class="chips">${presets.map(([v, label]) => html`<button class="chip text ${s.preset === v ? 'on' : ''}" data-act="stm_preset" data-v="${v}">${label}</button>`)}
+        <span class="chip text ${s.preset === 'custom' ? 'on' : ''}" style="cursor:default">自訂</span></div>
+      <div class="date-range">
+        <label class="date-box"><span class="tiny muted">從</span><input class="input" type="date" data-change="stm_from" value="${s.from}" max="${s.to || ''}" aria-label="開始日期"></label>
+        <span class="date-arrow" aria-hidden="true">${icon('right', 20)}</span>
+        <label class="date-box"><span class="tiny muted">到</span><input class="input" type="date" data-change="stm_to" value="${s.to}" min="${s.from || ''}" aria-label="結束日期"></label>
+      </div>
+      <span class="tiny muted">直接改日期就是自訂期間；日期留空代表不限。</span>
+    </div>
+
+    <div class="card flat tint stack tight">
+      <div class="row">${avatar(Q.member(pid), 36)}<div class="grow"><b>${Q.name(pid)}</b><div class="tiny muted">${l.name} · ${statementPeriodText(s.from, s.to)} · ${data.rows.length} 筆</div></div></div>
+      <div class="stat-grid stmt-stats">
+        <div class="stat"><div class="label">應負擔</div><div class="value num">${money(data.share, { prefix: false })}</div></div>
+        <div class="stat"><div class="label">實際付出</div><div class="value num">${money(data.paid, { prefix: false })}</div></div>
+        <div class="stat"><div class="label">${diff >= 0 ? '先墊了' : '少付了'}</div><div class="value num ${diff > 0 ? 'pos' : diff < 0 ? 'neg' : ''}">${money(Math.abs(diff), { prefix: false })}</div></div>
+      </div>
+      <p class="tiny muted">只計算這段期間的帳目，不含還款與公基金繳交；要結清請看「結算」。</p>
+    </div>
+
+    ${
+      data.rows.length
+        ? html`<div class="card list" style="padding:4px 10px">${data.rows.map(({ e, share, paid }) => {
+            const c = Q.category(e.categoryId);
+            return html`<div class="list-item" style="gap:10px">
+              <span class="emoji-badge" style="background:${c ? c.color : 'var(--tea)'};width:36px;height:36px">${c ? c.emoji : '📌'}</span>
+              <div class="grow" style="min-width:0"><div class="b ellipsis">${e.title}</div>
+                <div class="tiny muted">${shortDate(e.date)} · 總額 ${money(e.amount, { prefix: false })}${e.paidBy.kind === 'fund' ? ' · 公基金付' : ''}</div></div>
+              <div style="text-align:right"><div class="num b">${money(share)}</div>${paid ? html`<div class="tiny pos num">付了 ${money(paid, { prefix: false })}</div>` : ''}</div>
+            </div>`;
+          })}</div>`
+        : emptyState('這段期間沒有跟他有關的帳目', '', 'notebook')
+    }
+    ${
+      data.others.length
+        ? html`<div><h3 class="mb">還款與公基金（同期間）</h3><div class="card list" style="padding:4px 10px">${data.others.map(
+            (o) => html`<div class="list-item"><span class="grow">${o.text}<div class="tiny muted">${o.date ? shortDate(o.date) : ''}</div></span><span class="num ${o.amount < 0 ? 'pos' : ''}">${money(Math.abs(o.amount))}</span></div>`,
+          )}</div></div>`
+        : ''
+    }
+  </div>`;
+  const off = data.rows.length ? '' : 'disabled';
+  const footer = html`<div class="stack tight">
+    <button class="btn primary block" data-act="stm_image" ${off}>🖼️ 存成圖片</button>
+    <div class="row">
+      <button class="btn grow sm" data-act="stm_copy" ${off}>${icon('copy', 16)} 複製明細</button>
+      <button class="btn grow sm" data-act="stm_csv" ${off}>${icon('download', 16)} 下載 CSV</button>
+    </div>
+  </div>`;
+  return viewSheet({ title: '個人明細表', body, footer, key: 'statement' });
+};
+
+ACT.stm_person = (d) => (UI.sheet.memberId = d.id);
+ACT.stm_preset = (d) => {
+  const [from, to] = statementRange(d.v, Q.ledger(UI.sheet.ledgerId));
+  Object.assign(UI.sheet, { preset: d.v, from, to });
+};
+ACT.stm_from = (v) => {
+  const s = UI.sheet;
+  Object.assign(s, { preset: 'custom', from: v || '' });
+  if (s.from && s.to && s.to < s.from) s.to = s.from;
+};
+ACT.stm_to = (v) => {
+  const s = UI.sheet;
+  Object.assign(s, { preset: 'custom', to: v || '' });
+  if (s.from && s.to && s.to < s.from) s.from = s.to;
+};
+
+function statementText(l, pid, from, to, data) {
+  const diff = data.paid - data.share;
+  const lines = [`【${l.name}】${Q.name(pid)} 的支出明細`, `期間：${statementPeriodText(from, to)}（${data.rows.length} 筆）`, ''];
+  for (const { e, share, paid } of data.rows) lines.push(`${e.date.slice(5).replace('-', '/')} ${e.title}　負擔 ${money(share)}${paid ? `（付了 ${money(paid)}）` : ''}`);
+  lines.push('', `應負擔：${money(data.share)}`, `實際付出：${money(data.paid)}`, diff >= 0 ? `先墊了：${money(diff)}` : `少付了：${money(-diff)}`);
+  if (data.others.length) {
+    lines.push('', '還款與公基金：');
+    for (const o of data.others) lines.push(`${o.date ? o.date.slice(5).replace('-', '/') + ' ' : ''}${o.text} ${money(Math.abs(o.amount))}`);
+  }
+  lines.push('', '（不含其他期間的帳目與還款；最後要給誰多少，請看群組的「結算」）');
+  return lines.join('\n');
+}
+/* ---------- 明細存成圖片（用 canvas 畫，不需外部程式庫） ---------- */
+function statementCanvas(l, pid, from, to, data) {
+  const W = 540;
+  const S = 2; // 輸出 1080px 寬，手機看得清楚
+  const P = 24;
+  const C = { paper: '#FFFCF6', ink: '#3E3A39', ink2: '#7A7472', white: '#FFFFFF', tint: '#D3E3EB', green: '#5D7A57', rose: '#A4625B', dash: '#D9D2C8', tea: '#F3EBE0' };
+  const FONT = "'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif";
+  const ROW = 58;
+  const OROW = 40;
+  const rowsH = data.rows.length * ROW + 16;
+  const othersH = data.others.length ? 44 + data.others.length * OROW + 16 : 0;
+  const H = 130 + 118 + 20 + rowsH + (othersH ? othersH + 20 : 0) + 70;
+  const cv = document.createElement('canvas');
+  cv.width = W * S;
+  cv.height = H * S;
+  const g = cv.getContext('2d');
+  g.scale(S, S);
+  const font = (size, weight) => (g.font = `${weight || 500} ${size}px ${FONT}`);
+  const rr = (x, y, w, h, r) => {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  };
+  const box = (x, y, w, h, r, fill, shadow) => {
+    if (shadow) {
+      g.fillStyle = C.ink;
+      rr(x + 4, y + 4, w, h, r);
+      g.fill();
+    }
+    g.fillStyle = fill;
+    rr(x, y, w, h, r);
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = C.ink;
+    g.stroke();
+  };
+  const fit = (text, maxW) => {
+    if (g.measureText(text).width <= maxW) return text;
+    let t = text;
+    while (t.length > 1 && g.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+    return t + '…';
+  };
+  const txt = (text, x, y, opt) => {
+    opt = opt || {};
+    font(opt.size || 16, opt.weight);
+    g.fillStyle = opt.color || C.ink;
+    g.textAlign = opt.align || 'left';
+    g.textBaseline = 'alphabetic';
+    g.fillText(opt.max ? fit(String(text), opt.max) : String(text), x, y);
+  };
+
+  g.fillStyle = C.paper;
+  g.fillRect(0, 0, W, H);
+
+  // 標題
+  txt('🧾 支出明細', P, 46, { size: 15, weight: 700, color: C.ink2 });
+  txt(`${Q.name(pid)}`, P, 84, { size: 30, weight: 900, max: W - P * 2 });
+  txt(`${l.name} · ${statementPeriodText(from, to)} · ${data.rows.length} 筆`, P, 112, { size: 14, color: C.ink2, max: W - P * 2 });
+
+  // 合計
+  let y = 130;
+  box(P, y, W - P * 2, 104, 18, C.tint, true);
+  const diff = data.paid - data.share;
+  const cells = [
+    ['應負擔', money(data.share), C.ink],
+    ['實際付出', money(data.paid), C.ink],
+    [diff >= 0 ? '先墊了' : '少付了', money(Math.abs(diff)), diff > 0 ? C.green : diff < 0 ? C.rose : C.ink],
+  ];
+  const cw = (W - P * 2 - 16 * 2 - 10 * 2) / 3;
+  cells.forEach(([label, value, color], i) => {
+    const x = P + 16 + i * (cw + 10);
+    box(x, y + 16, cw, 72, 12, C.white, false);
+    txt(label, x + 10, y + 40, { size: 12, weight: 700, color: C.ink2 });
+    txt(value, x + 10, y + 72, { size: 19, weight: 900, color, max: cw - 18 });
+  });
+
+  // 逐筆
+  y += 104 + 4 + 20;
+  box(P, y, W - P * 2, rowsH, 18, C.white, true);
+  let ry = y + 8;
+  data.rows.forEach(({ e, share, paid }, i) => {
+    const c = Q.category(e.categoryId);
+    if (i > 0) {
+      g.strokeStyle = C.dash;
+      g.lineWidth = 2;
+      g.setLineDash([6, 5]);
+      g.beginPath();
+      g.moveTo(P + 14, ry);
+      g.lineTo(W - P - 14, ry);
+      g.stroke();
+      g.setLineDash([]);
+    }
+    g.fillStyle = c ? c.color : C.tea;
+    rr(P + 14, ry + 10, 38, 38, 11);
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = C.ink;
+    g.stroke();
+    txt(c ? c.emoji : '📌', P + 33, ry + 36, { size: 19, align: 'center' });
+    const right = W - P - 16;
+    txt(money(share), right, ry + 30, { size: 17, weight: 900, align: 'right' });
+    if (paid) txt(`付了 ${money(paid, { prefix: false })}`, right, ry + 48, { size: 12, weight: 700, color: C.green, align: 'right' });
+    txt(e.title, P + 64, ry + 28, { size: 16, weight: 700, max: W - P * 2 - 64 - 130 });
+    txt(`${shortDate(e.date)} · 總額 ${money(e.amount, { prefix: false })}${e.paidBy.kind === 'fund' ? ' · 公基金付' : ''}`, P + 64, ry + 47, { size: 12, color: C.ink2, max: W - P * 2 - 64 - 110 });
+    ry += ROW;
+  });
+
+  // 還款與公基金
+  y += rowsH + 4 + 20;
+  if (othersH) {
+    txt('還款與公基金（同期間）', P, y + 24, { size: 15, weight: 800 });
+    box(P, y + 36, W - P * 2, othersH - 36, 16, C.white, true);
+    let oy = y + 44;
+    for (const o of data.others) {
+      txt(`${o.date ? shortDate(o.date) + '　' : ''}${o.text}`, P + 16, oy + 26, { size: 14, max: W - P * 2 - 140 });
+      txt(money(Math.abs(o.amount)), W - P - 16, oy + 26, { size: 15, weight: 800, align: 'right', color: o.amount < 0 ? C.green : C.ink });
+      oy += OROW;
+    }
+    y += othersH + 4 + 20;
+  }
+
+  // 頁尾
+  txt('只計算這段期間的帳目；最後要給誰多少，請看群組的「結算」', W / 2, H - 40, { size: 11, color: C.ink2, align: 'center', max: W - P * 2 });
+  txt(`一起記 · ${todayStr().replace(/-/g, '/')} 產生`, W / 2, H - 20, { size: 11, weight: 700, color: C.ink2, align: 'center' });
+  return cv;
+}
+
+function dataUrlToFile(dataUrl, name) {
+  const bin = atob(dataUrl.split(',')[1]);
+  const buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return new File([buf], name, { type: 'image/png' });
+}
+
+ACT.stm_image = () => {
+  const s = UI.sheet;
+  const l = Q.ledger(s.ledgerId);
+  const make = () => {
+    const cv = statementCanvas(l, s.memberId, s.from, s.to, statementData(l, s.memberId, s.from, s.to));
+    const period = s.from || s.to ? `_${s.from || '最早'}_${s.to || '最新'}` : '';
+    const fileName = `${l.name}_${Q.name(s.memberId)}_明細${period}.png`.replace(/[\\/:*?"<>|]/g, '_');
+    openSheet({ type: 'stmImage', back: s, dataUrl: cv.toDataURL('image/png'), fileName });
+    render();
+  };
+  // 等字體載好再畫，中文字才不會變成系統預設字
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(make, make);
+  else make();
+  return SKIP;
+};
+
+SHEETS.stmImage = () => {
+  const s = UI.sheet;
+  const canShare = !!(navigator.canShare && navigator.share);
+  const body = html`<div class="stack">
+    <p class="small muted center">📱 iPhone／Android：<b>長按圖片</b>就能「儲存到相簿」，或按下面的按鈕。</p>
+    <img src="${s.dataUrl}" alt="支出明細圖片" style="width:100%;height:auto;border:var(--line-thin);border-radius:14px;display:block">
+  </div>`;
+  const footer = html`<div class="row">
+    ${canShare ? html`<button class="btn grow" data-act="stm_imgDownload">${icon('download', 18)} 下載</button>` : ''}
+    <button class="btn primary grow" data-act="${canShare ? 'stm_imgShare' : 'stm_imgDownload'}">${icon(canShare ? 'share' : 'download', 18)} ${canShare ? '儲存／分享圖片' : '下載圖片'}</button>
+  </div>`;
+  return viewSheet({ title: '存成圖片', body, footer, key: 'stmImage' });
+};
+ACT.stm_imgShare = () => {
+  const s = UI.sheet;
+  const file = dataUrlToFile(s.dataUrl, s.fileName);
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file], title: s.fileName.replace(/\.png$/, '') }).catch((e) => {
+      if (e && e.name !== 'AbortError') ACT.stm_imgDownload();
+    });
+  } else ACT.stm_imgDownload();
+  return SKIP;
+};
+ACT.stm_imgDownload = () => {
+  const s = UI.sheet;
+  const a = document.createElement('a');
+  a.href = s.dataUrl;
+  a.download = s.fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  toast('已下載圖片');
+  return SKIP;
+};
+
+ACT.stm_copy = () => {
+  const s = UI.sheet;
+  const l = Q.ledger(s.ledgerId);
+  const text = statementText(l, s.memberId, s.from, s.to, statementData(l, s.memberId, s.from, s.to));
+  const fallback = () => prompt('請手動複製以下文字', text);
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => toast('已複製明細，可以貼到 LINE 了'), fallback);
+  else fallback();
+  return SKIP;
+};
+ACT.stm_csv = () => {
+  const s = UI.sheet;
+  const l = Q.ledger(s.ledgerId);
+  const data = statementData(l, s.memberId, s.from, s.to);
+  const head = ['日期', '名稱', '分類', '帳目總額', '應負擔', '實際付出', '付款方式', '備註'];
+  const rows = data.rows.map(({ e, share, paid }) => {
+    const c = Q.category(e.categoryId);
+    return [e.date, e.title, c ? c.name : '', e.amount, share, paid, e.paidBy.kind === 'fund' ? '公基金' : e.paidBy.payers.map((p) => Q.name(p.memberId)).join(' / '), e.note || ''];
+  });
+  rows.push([], ['合計', '', '', '', data.share, data.paid, '', `${data.paid - data.share >= 0 ? '先墊了' : '少付了'} ${Math.abs(data.paid - data.share)}`]);
+  if (data.others.length) {
+    rows.push([], ['還款與公基金']);
+    data.others.forEach((o) => rows.push([o.date || '', o.text, '', Math.abs(o.amount)]));
+  }
+  const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
+  const period = s.from || s.to ? `_${s.from || '最早'}_${s.to || '最新'}` : '';
+  downloadText(`${l.name}_${Q.name(s.memberId)}_明細${period}.csv`, csv, 'text/csv');
+  return SKIP;
+};
 
 /* =============================== 成員 =============================== */
 
